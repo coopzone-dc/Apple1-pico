@@ -1,37 +1,42 @@
-# Apple-1 Pico Cassette Interface Guide (`aci.c`)
+# Apple-1 Pico Cassette Interface Guide
 
-This document describes the hardware wiring, user commands, audio protocol, and internal firmware routines for the physical cassette tape and SD-card tape image interface in `apple1_pico`.
+Technical reference, hardware wiring, and operating manual for the physical audio cassette and SD-card interface in **apple1_pico** (`aci.c`).
 
 ---
 
-## 1. Hardware Connections & Wiring
+## 1. Hardware Wiring & Pinout
 
-The cassette interface uses the first available digital GPIO pin (**GP0**) for FSK audio output and the first available analogue ADC pin (**GP26 / ADC0**) for audio playback input.
+The emulator uses two GPIO pins on the Raspberry Pi Pico / Pico 2 to communicate directly with a standard compact cassette recorder:
 
-| Function | Pico Pin | Signal Direction | Electrical Notes |
-| :--- | :--- | :--- | :--- |
-| **Tape Out (`W`)** | `GP0` (Pin 1) | Pico → Cassette `MIC` / `Line-In` | 3.3 V square wave; requires DC-blocking capacitor and attenuator |
-| **Tape In (`R`)** | `GP26` / `ADC0` (Pin 31) | Cassette `EAR` / Headphone → Pico | AC audio coupled onto a 1.65 V DC midpoint bias |
-| **Ground** | `GND` (e.g., Pin 3 / Pin 38) | Common Ground | Connect to audio jack sleeve |
+| Function | Pico Pin | Direction | Target Cassette Jack | Signal Characteristics |
+| :--- | :--- | :--- | :--- | :--- |
+| **Tape Out (`W`)** | `GP0` (Pin 1) | Output | **MIC** or **Line-In** | 3.3 V square wave (1000 Hz / 2000 Hz) |
+| **Tape In (`R`)** | `GP26 / ADC0` (Pin 31) | Input | **EAR** or **Headphone** | 1.65 V DC-biased AC audio (0 V – 3.3 V) |
+| **Ground** | `GND` (Pin 3 / Pin 38) | Common | **Sleeve / Ground** | Common audio ground reference |
 
-### Recommended Interface Circuit
+### Wiring Schematic
 
 ```text
-TAPE OUT (Pico -> Cassette Recorder MIC / Line-In)
---------------------------------------------------
-Pico GP0 (Pin 1) ---[10k]----------[100R]-----GND
-                            |
-                            ||--------> Cassette MIC / Line-In Tip
-                             1uF-10uF
-                            +-------------------+----> Cassette GND (Sleeve)
+  WRITING TO TAPE (Pico -> Cassette Recorder MIC / Line-In)
+  ---------------------------------------------------------
+                   10k     1uF - 10uF
+  GP0 (Pin 1) o----[]--------||---------+---------> To Cassette MIC
+                        |
+                       [ ] 100ohm
+                        |
+  Pico GND    o--------------------+---------------> To Cassette Sleeve / Ground
 
-TAPE IN (Cassette Recorder EAR / Headphone -> Pico)
----------------------------------------------------
-Pico 3V3(OUT) ----[ 10k ]----+
-                             |
-Cassette EAR Tip ----||------+----> Pico GP26 / ADC0 (Pin 31)
-                   1uF-10uF  |
-Pico GND --------------------+----> [ 10k ] ---- Pico GND & Cassette Sleeve
+
+  READING FROM TAPE (Cassette Recorder EAR / Headphone -> Pico)
+  -------------------------------------------------------------
+  Pico 3.3V   o--------[ 10k ]-----+
+                                   |
+                     1uF - 10uF    +---------> GP26 / ADC0 (Pin 31)
+  Cassette    o---------||---------+
+  EAR / Phones                     |
+                                [ 10k ]
+                                   |
+  Pico GND    o--------------------+---------> To Cassette Sleeve / Ground
 ```
 
 * **DC Blocking (`1 µF – 10 µF`):** Prevents DC bias currents from entering your cassette deck or damaging the Pico's ADC pin.
