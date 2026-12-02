@@ -1,0 +1,75 @@
+; ext_bus.pio - external 6502-style bus for the Apple-1 emulator
+;
+; Two state machines, same PIO block:
+;
+;   ext_phi2 : free-running PHI2 clock on GP14 (never stops, never jitters
+;              because of CPU activity - peripheral timers keep counting)
+;   ext_bus  : one bus cycle per PHI2 period, locked to PHI2 edges.
+;
+; Pin map (all fixed by the .pio code, keep EXT_PIN_* in ext_bus.h in step):
+;   GP2-GP9   AD0-AD7  multiplexed address/data   (OUT/IN group)
+;   GP10      ALE_LO   74AHCT573 #1 LE (A0-A7)    (SET bit 0)
+;   GP11      ALE_HI   74AHCT573 #2 LE (A8-A15)   (SET bit 1)
+;   GP12      /OE      74LVC4245A /OE, high = isolated (SET bit 2)
+;   GP13      R/W      high = read; also 4245 DIR (side-set)
+;   GP14      PHI2
+;
+; TX FIFO request word (LSB first):
+;   [0]     active (always 1 when sent by the CPU; 0 comes from X when idle)
+;   [1]     write  (1 = write, 0 = read)
+;   [9:2]   A0-A7
+;   [17:10] A8-A15
+;   [25:18] data to write (must be 0 for a read)
+;   [31:26] read only: sample delay loop count
+; RX FIFO: one word (data in bits 7:0) per read.
+;
+; The ext_bus SM must run at 62.5 MHz (16 ns per instruction); the CPU side
+; (ext_bus.c) sets that up.  X must be 0 (set by ext_bus.c).
+
+.program ext_phi2
+.side_set 1
+.wrap_target
+    nop side 1 [7]
+    nop side 0 [7]
+.wrap
+
+.program ext_bus
+.side_set 1 opt
+.define public PHI2_GPIO 14     ; must equal EXT_PIN_PHI2 in ext_bus.h (checked at compile time)
+
+.wrap_target
+public bus_start:                     ; entered just after PHI2 has fallen
+    set pins, 0b100              ; /OE high (4245 isolated), ALE_LO=ALE_HI=0
+    mov osr, ~null   side 1      ; R/W back to "read" (4245 already off)
+    out pindirs, 8               ; AD0-7 become outputs (OSR is all ones)
+    pull noblock                 ; next request, or X (=0) if none queued
+    out y, 1                     ; y = active
+    jmp !y no_request
+    out y, 1                     ; y = write
+    out pins, 8                  ; A0-A7 on AD
+    set pins, 0b101 [1]          ; ALE_LO high   (/OE stays high)
+    set pins, 0b100 [1]          ; ALE_LO low    (latch closed)
+    out pins, 8                  ; A8-A15 on AD
+    set pins, 0b110 [1]          ; ALE_HI high
+    set pins, 0b100              ; ALE_HI low
+    jmp !y do_read
+do_write:
+    out pins, 8      side 0      ; data on AD, R/W low (4245 still isolated)
+    wait 1 gpio PHI2_GPIO               ; PHI2 rises
+    set pins, 0b000              ; /OE low: 4245 passes data B->A
+    jmp cycle_end
+no_request:
+    wait 1 gpio PHI2_GPIO               ; nothing to do this cycle
+    jmp cycle_end
+do_read:
+    out pindirs, 8               ; data field is 0: AD0-7 become inputs
+    out y, 6                     ; y = sample delay count
+    wait 1 gpio PHI2_GPIO               ; PHI2 rises
+    set pins, 0b000              ; /OE low: 4245 passes data A->B
+read_wait:
+    jmp y-- read_wait               ; (y+1) slots
+    in pins, 8                   ; sample AD0-7
+    push                         ; to the CPU
+cycle_end:
+    wait 0 gpio PHI2_GPIO               ; PHI2 falls -> wrap to bus_start
+.wrap
