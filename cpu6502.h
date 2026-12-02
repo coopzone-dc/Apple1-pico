@@ -8,12 +8,24 @@
  *     static inline void    bus_write(uint16_t addr, uint8_t val);
  *
  * Undocumented opcodes are treated as 2-cycle, 1-byte NOPs.
- * IRQ/NMI are not wired (the Apple I doesn't use them); BRK works.
+ * IRQ/NMI are optional (the Apple I has none): define CPU_NMI_POLL() / CPU_IRQ_POLL() before
+ * including this header. They are tested between instructions; NMI first, then IRQ while I = 0.
+ * An interrupt takes 7 cycles, pushes PC and P (B clear), sets I and jumps through $FFFA / $FFFE.
  */
 #ifndef CPU6502_H
 #define CPU6502_H
 
 #include <stdint.h>
+
+/* Optional interrupt inputs (both default to 'never').
+ *   CPU_NMI_POLL()  nonzero once per falling edge of /NMI (the source must LATCH the edge)
+ *   CPU_IRQ_POLL()  nonzero while /IRQ is asserted (level); only evaluated while I = 0 */
+#ifndef CPU_NMI_POLL
+#define CPU_NMI_POLL() 0
+#endif
+#ifndef CPU_IRQ_POLL
+#define CPU_IRQ_POLL() 0
+#endif
 
 #ifndef __not_in_flash_func
 #define __not_in_flash_func(x) x
@@ -158,6 +170,16 @@ static uint32_t __not_in_flash_func(cpu_run)(uint32_t budget)
     const uint32_t start = cpu_clk;
 
     while ((uint32_t)(cpu_clk - start) < budget) {
+        /* interrupts are taken between instructions: NMI (not maskable), then IRQ if I = 0 */
+        if (CPU_NMI_POLL()) {
+            PUSH(pc >> 8); PUSH(pc & 0xFF); PUSH((uint8_t)((p & ~F_B) | F_U));
+            p |= F_I; pc = RD16(0xFFFA); cpu_clk += 7; continue;
+        }
+        if (!(p & F_I) && CPU_IRQ_POLL()) {
+            PUSH(pc >> 8); PUSH(pc & 0xFF); PUSH((uint8_t)((p & ~F_B) | F_U));
+            p |= F_I; pc = RD16(0xFFFE); cpu_clk += 7; continue;
+        }
+
         uint8_t  op  = RD(pc++);
         uint32_t cyc = cycle_tab[op];
         uint16_t ea = 0, base = 0;
