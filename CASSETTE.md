@@ -68,8 +68,12 @@ The emulator prints `*` and waits for a command.
 | `0300.03FFR FILE.DAT` | **SD Card** | Load `/apple1/tape/FILE.DAT` into `$0300–$03FF` (prints `JUMP TO 0300 (0300R)` if `FILE.MAP` has a `START` line) |
 | `R [FILE.DAT]` | **SD Card** | Load `/apple1/tape/FILE.DAT` (or `TAPE.DAT`) using `.MAP` ranges (prints the `JUMP TO` line if the `.MAP` has a `START` line) |
 | `L` or `DIR` | **SD Card** | List all `.MAP`-indexed tape files in `/apple1/tape` (`[AUTO]` marks boot-loaded images, `START` shows the start address) |
+| `M OLD.DAT NEW.DAT` | **SD Card** | Rename a tape image and its companion `.MAP` file |
+| `D FILE.DAT` | **SD Card** | Delete a tape image and its companion `.MAP` file |
 | `?` | Console | Print summary of available commands |
 | *(Blank line / RETURN)* | Console | Exit ACI and return to the Woz Monitor (`\`) |
+
+> **Returning to Woz Monitor:** Range-based `W` and `R` commands (including physical-cassette transfers and SD commands with explicit address ranges) return to the Woz Monitor after finishing. Management commands, `L`, `?`, and `R [FILE.DAT]` stay at the `*` prompt. A blank line always exits the ACI.
 
 > **SD root folder:** `/apple1` is the default. Choose another folder at build time with `cmake -DAPPLE1_ROOT=myfolder ..` (a plain name, no slashes); all tape and autoloaded images then use `/myfolder/tape/`.
 

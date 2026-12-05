@@ -101,7 +101,7 @@ The PIO program is assembled by `pioasm` as part of the normal build (`pico_gene
 Open any serial terminal (PuTTY, Tera Term, `minicom`, `screen`, or `tio`) on the Pico's USB serial port. Because the emulator waits for a USB CDC host connection before booting, the welcome banner appears immediately once your terminal connects, along with a line for each `AUTO`-flagged tape image loaded into RAM:
 
 ```text
-APPLE-1 ON PICO   (CTRL-] = RESET)
+APPLE-1 ON PICO v3.0   (CTRL-] = RESET)
 AUTOLOAD: BASIC.DAT (E000.EFFF)
 ```
 
@@ -145,7 +145,7 @@ GAME.MAP                  The same thing written by hand (also accepted: RUN 030
   START 0300
 ```
 
-After `R GAME.DAT` (or `0300.03FFR GAME.DAT`) the emulator prints `JUMP TO 0300 (0300R)` before `OK`; type `0300R` in the Woz Monitor to run it. A boot-time `AUTO` image prints the same line under its `AUTOLOAD:` message, and `L` lists it as `START 0300`. Files without a `START` line, and the physical-cassette commands, behave exactly as before. See [CASSETTE.md](CASSETTE.md) for the full command reference.
+After `R GAME.DAT` (or `0300.03FFR GAME.DAT`) the emulator prints `JUMP TO 0300 (0300R)` before `OK`; type `0300R` in the Woz Monitor to run it. A boot-time `AUTO` image prints the same line under its `AUTOLOAD:` message, and `L` lists it as `START 0300`. Range-based `W` and `R` commands return to WozMon when complete; management commands and `R [FILE.DAT]` stay at the `*` prompt. See [CASSETTE.md](CASSETTE.md) for the command reference.
 
 ### Replacing the Woz Monitor from the SD card
 With `AUTO_ROM_OVERWRITE` on, an `AUTO` image that covers `$FF00-$FFFF` replaces the built-in monitor at power-up. `FF00.FFFFW WOZMON.DAT AUTO` at the `*` prompt saves the built-in one as a starting point. See `README.txt` for the details and the recovery procedure.
@@ -195,7 +195,7 @@ Notes:
 
 ### Cassette Trap & Execution Loop
 * **`aci_write(uint16_t addr, uint8_t v)`**
-  Monitors writes to the `$C000–$C0FF` I/O page. When the `$C100` ROM finishes reading a command line into `$0200` and writes to `ACI_TRAP_ADDR` (`$C0F0`), this function illuminates the status LED and invokes `aci_execute(&aci_host)` in `aci.c`.
+  Monitors writes to the `$C000–$C0FF` I/O page. When the `$C100` ROM finishes reading a command line into `$0200` and writes to `ACI_TRAP_ADDR` (`$C0F0`), this function illuminates the status LED and invokes `aci_execute(&aci_host)` in `aci.c`; the ACI status register directs range-based transfers back to WozMon while command utilities remain at the `*` prompt.
 * **`machine_reset()`**
   Clears the 6821 PIA state, pulses `/RES` to the external peripherals (`ext_bus_reset()`), and invokes `cpu_reset()` to load the 6502 Program Counter from `$FFFC–$FFFD`, leaving all RAM contents untouched.
 * **`main()`**
