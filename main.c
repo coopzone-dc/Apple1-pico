@@ -218,9 +218,16 @@ static void pia_write(uint16_t addr, uint8_t v)
 /* ------------------------------------------------------------------------ */
 static uint8_t aci_mem_read(uint16_t a)             { return mem[a]; }
 static void    aci_mem_write(uint16_t a, uint8_t v) { if (kind[a >> 8] == K_RAM) mem[a] = v; }
+static void    aci_autoload_mem_write(uint16_t a, uint8_t v)
+{
+    uint8_t k = kind[a >> 8];
+    if (k == K_RAM || k == K_ROM) mem[a] = v;
+}
 static void    aci_put(char c)                      { dsp_putc((uint8_t)c); }
 
-static const aci_host_t aci_host = { aci_mem_read, aci_mem_write, aci_put };
+static const aci_host_t aci_host = {
+    aci_mem_read, aci_mem_write, aci_autoload_mem_write, aci_put
+};
 
 static bool aci_return_to_monitor;
 

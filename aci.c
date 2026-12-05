@@ -709,7 +709,8 @@ bool aci_execute(const aci_host_t *h)
 /* ---- Boot-time autoloading from <APPLE1_ROOT>/tape ------------------------- */
 
 /* Scan <APPLE1_ROOT>/tape for tape files whose .MAP has the AUTO flag set and
- * load them into RAM via host->write. Returns number of images loaded, or -1 if no SD card. */
+ * load them via host->autoload_write. AUTO images may replace ROM pages.
+ * Returns number of images loaded, or -1 if no SD card. */
 int aci_autoload(const aci_host_t *h)
 {
     if (f_mount(&fs, "0:", 1) != FR_OK) return -1;
@@ -740,7 +741,7 @@ int aci_autoload(const aci_host_t *h)
                 UINT n = left > sizeof buf ? (UINT)sizeof buf : (UINT)left;
                 UINT done = 0;
                 FRESULT fr = f_read(&fil, buf, n, &done);
-                for (UINT k = 0; k < done; k++) h->write((uint16_t)(a + k), buf[k]);
+                for (UINT k = 0; k < done; k++) h->autoload_write((uint16_t)(a + k), buf[k]);
                 if (fr != FR_OK || done != n) ok = false;
                 a += n;
                 left -= n;

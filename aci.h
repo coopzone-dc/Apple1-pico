@@ -15,6 +15,7 @@
 typedef struct {
     uint8_t (*read)(uint16_t addr);             /* plain memory read, no side effects  */
     void    (*write)(uint16_t addr, uint8_t v); /* store to RAM (ROM/IO silently ignored) */
+    void    (*autoload_write)(uint16_t addr, uint8_t v); /* boot image write; RAM and ROM */
     void    (*put_char)(char c);                /* send a character to the display      */
 } aci_host_t;
 
@@ -23,7 +24,7 @@ typedef struct {
 bool aci_execute(const aci_host_t *host);
 
 /* Scan <APPLE1_ROOT>/tape for .MAP files containing the AUTO flag and load their
- * corresponding image files into memory through host->write.
+ * corresponding image files through host->autoload_write (which may write ROM pages).
  * Returns number of images loaded, or -1 if no SD card is present. */
 int aci_autoload(const aci_host_t *host);
 

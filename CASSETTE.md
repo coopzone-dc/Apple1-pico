@@ -71,7 +71,7 @@ Range-based `W` and `R` transfers return to the Woz Monitor when they finish, ma
 
 > **SD root folder:** `/apple1` is the default. Choose another folder at build time with `cmake -DAPPLE1_ROOT=myfolder ..` (a plain name, no slashes); all tape and autoloaded images then use `/myfolder/tape/`.
 
-> **Boot Autoloading via `.MAP` Files:** Any image in `/apple1/tape/` whose `.MAP` file contains the `AUTO` directive (either on its own line or after a range, e.g., `E000.EFFF AUTO`) is automatically loaded into RAM at cold boot. Because Integer BASIC on the original Apple-1 was distributed on cassette tape rather than ROM, placing `BASIC.DAT` + `BASIC.MAP` (with `AUTO`) in `/apple1/tape/` allows BASIC—or any other image—to load at power-up while remaining intact across `Ctrl-]` warm resets.
+> **Boot Autoloading via `.MAP` Files:** Any image in `/apple1/tape/` whose `.MAP` file contains the `AUTO` directive (either on its own line or after a range, e.g., `E000.EFFF AUTO`) is automatically loaded at cold boot. AUTO maps may target RAM or replace the emulated ROM pages `$C100–$C1FF` (ACI) and `$FF00–$FFFF` (Woz Monitor). To replace the full Woz Monitor, save its 256 bytes as `CUSTOMMON.DAT` and give it a `CUSTOMMON.MAP` containing `AUTO` and `FF00.FFFF`. Built-in ROM bytes remain wherever the image does not write. Normal cassette loads and emulated 6502 writes remain ROM-protected; ACI and PIA I/O pages are never writable by autoload.
 
 > **Important Note on `$0200`:** Do not store test data in `$0200–$027F`. Both the Woz Monitor and the `$C100` ACI ROM use `$0200` as the live keyboard line buffer, overwriting it whenever you type a command. Use `$0300` or `$1000` for user programs and tests.
 
@@ -107,7 +107,7 @@ Range-based `W` and `R` transfers return to the Woz Monitor when they finish, ma
 * **`aci_execute(const aci_host_t *h)`**
   Reads the user's command line from Apple-1 RAM at `$0200`, tokenizes memory ranges, filename, and optional `AUTO` keyword, and dispatches either to the physical cassette routines (`nr > 0 && nw == 0`) or the FatFs SD-card routines.
 * **`aci_autoload(const aci_host_t *h)`**
-  Scans `/apple1/tape` at cold boot for any `.MAP` file containing the `AUTO` flag and loads its companion binary image into emulated RAM via `h->write()`.
+  Scans `/apple1/tape` at cold boot for any `.MAP` file containing the `AUTO` flag and loads its companion binary image into emulated RAM or ROM pages via `h->autoload_write()`.
 * **`tape_audio_write(const aci_host_t *h, const range_t *rg, unsigned nr)`**
   Initializes `GP0` as a digital output, emits the 10-second 1000 Hz leader and `750 µs` sync bit, streams all specified memory ranges MSB-first via `h->read()`, and appends a trailing stop cycle.
 * **`tape_calibrate_midpoint(void)`**
