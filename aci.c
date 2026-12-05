@@ -551,7 +551,7 @@ static void list_files(const aci_host_t *h)
 }
 
 /* Execute the line the ACI ROM left in the monitor buffer ($0200). */
-void aci_execute(const aci_host_t *h)
+bool aci_execute(const aci_host_t *h)
 {
     /* Copy the typed line out of the monitor buffer (characters have bit 7 set). */
     unsigned len = 0;
@@ -562,7 +562,7 @@ void aci_execute(const aci_host_t *h)
     }
     line[len] = '\0';
 
-    /* Tokenise on spaces: range tokens, plus up to two plain words. */
+    /* Tokenise on spaces: range tokens and up to three command words. */
     range_t rg[ACI_MAX_RANGES];
     unsigned nr = 0, nw = 0;
     char op = 0;
@@ -580,16 +580,17 @@ void aci_execute(const aci_host_t *h)
 
         range_t r; char o;
         if (parse_range(tok, &r, &o)) {
-            if (nw || nr == ACI_MAX_RANGES || (nr && o != op)) { fail(h, "SYNTAX"); return; }
-            if (r.end < r.start) { fail(h, "RANGE"); return; }
+            if (nw || nr == ACI_MAX_RANGES || (nr && o != op)) { fail(h, "SYNTAX"); return false; }
+            if (r.end < r.start) { fail(h, "RANGE"); return false; }
             rg[nr++] = r;
             op = o;
         } else {
-            if (nw == 3u) { fail(h, "SYNTAX"); return; }   /* M takes a command plus two filenames */
+            if (nw == 3u) { fail(h, "SYNTAX"); return false; }   /* M takes a command plus two filenames */
             words[nw++] = tok;
         }
     }
-    if (!any) return;                                  /* blank-ish line: nothing to do */
+    if (!any) return false;                            /* blank-ish line: nothing to do */
+    if (nr > 0 && nw > 2u) { fail(h, "SYNTAX"); return false; }
 
     /* If ranges were given WITHOUT a filename, use the physical cassette audio routines */
     if (nr > 0 && nw == 0) {
@@ -597,7 +598,7 @@ void aci_execute(const aci_host_t *h)
                                       : tape_audio_read(h, rg, nr);
         if (err) fail(h, err);
         else     { say(h, "OK"); h->put_char('\r'); }
-        return;
+        return true;
     }
 
     /* Decide what was asked for on the SD card. */
@@ -605,24 +606,24 @@ void aci_execute(const aci_host_t *h)
     bool from_map = false;
     bool autoload = false;
     if (nr == 0) {
-        if (nw == 1 && !strcmp(words[0], "?")) { help(h); return; }
-        if (nw == 1 && (!strcasecmp(words[0], "L") || !strcasecmp(words[0], "DIR"))) { list_files(h); return; }
+        if (nw == 1 && !strcmp(words[0], "?")) { help(h); return false; }
+        if (nw == 1 && (!strcasecmp(words[0], "L") || !strcasecmp(words[0], "DIR"))) { list_files(h); return false; }
         if (nw == 2 && !strcasecmp(words[0], "D")) {
-            if (!valid_tape_name(words[1]) || is_map_name(words[1])) { fail(h, "NAME"); return; }
-            if (f_mount(&fs, "0:", 1) != FR_OK) { fail(h, "NO SD"); return; }
+            if (!valid_tape_name(words[1]) || is_map_name(words[1])) { fail(h, "NAME"); return false; }
+            if (f_mount(&fs, "0:", 1) != FR_OK) { fail(h, "NO SD"); return false; }
             const char *err = delete_tape(words[1]);
             f_mount(NULL, "0:", 0);
             if (err) fail(h, err); else { say(h, "OK"); h->put_char('\r'); }
-            return;
+            return false;
         }
         if (nw == 3 && !strcasecmp(words[0], "M")) {
             if (!valid_tape_name(words[1]) || !valid_tape_name(words[2]) ||
-                is_map_name(words[1]) || is_map_name(words[2])) { fail(h, "NAME"); return; }
-            if (f_mount(&fs, "0:", 1) != FR_OK) { fail(h, "NO SD"); return; }
+                is_map_name(words[1]) || is_map_name(words[2])) { fail(h, "NAME"); return false; }
+            if (f_mount(&fs, "0:", 1) != FR_OK) { fail(h, "NO SD"); return false; }
             const char *err = rename_tape(words[1], words[2]);
             f_mount(NULL, "0:", 0);
             if (err) fail(h, err); else { say(h, "OK"); h->put_char('\r'); }
-            return;
+            return false;
         }
         if (!strcasecmp(words[0], "R")) {              /* R [FILE]: ranges come from FILE.MAP */
             from_map = true;
@@ -630,7 +631,7 @@ void aci_execute(const aci_host_t *h)
             name = (nw == 2) ? words[1] : ACI_DEFAULT_NAME;
         } else {
             fail(h, "SYNTAX");
-            return;
+            return false;
         }
     } else {
         name = words[0];
@@ -639,16 +640,17 @@ void aci_execute(const aci_host_t *h)
                 autoload = true;
             } else {
                 fail(h, "SYNTAX");
-                return;
+                return false;
             }
         }
     }
 
-    if (!valid_tape_name(name)) { fail(h, "NAME"); return; }
+    bool leave_aci = nr > 0 && !from_map;
+    if (!valid_tape_name(name)) { fail(h, "NAME"); return leave_aci; }
 
     const char *err = NULL;
 
-    if (f_mount(&fs, "0:", 1) != FR_OK) { fail(h, "NO SD"); return; }
+    if (f_mount(&fs, "0:", 1) != FR_OK) { fail(h, "NO SD"); return leave_aci; }
 
     if (from_map) {
         int n = read_map(name);
@@ -701,6 +703,7 @@ void aci_execute(const aci_host_t *h)
 
     if (err) fail(h, err);
     else     { say(h, "OK"); h->put_char('\r'); }
+    return leave_aci;
 }
 
 /* ---- Boot-time autoloading from <APPLE1_ROOT>/tape ------------------------- */

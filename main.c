@@ -222,13 +222,19 @@ static void    aci_put(char c)                      { dsp_putc((uint8_t)c); }
 
 static const aci_host_t aci_host = { aci_mem_read, aci_mem_write, aci_put };
 
-static uint8_t aci_read(uint16_t addr) { (void)addr; return 0xFF; }
+static bool aci_return_to_monitor;
+
+static uint8_t aci_read(uint16_t addr)
+{
+    if (addr == ACI_STATUS_ADDR) return aci_return_to_monitor ? 1 : 0;
+    return 0xFF;
+}
 static void    aci_write(uint16_t addr, uint8_t v)
 {
     (void)v;
     if (addr == ACI_TRAP_ADDR) {
         led_set(true);                      /* LED on while the SD card is busy */
-        aci_execute(&aci_host);
+        aci_return_to_monitor = aci_execute(&aci_host);
         led_set(false);
     }
 }

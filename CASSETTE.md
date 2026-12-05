@@ -67,6 +67,8 @@ The emulator prints `*` and waits for a command.
 | `?` | Console | Print summary of available commands |
 | *(Blank line / RETURN)* | Console | Exit ACI and return to the Woz Monitor (`\`) |
 
+Range-based `W` and `R` transfers return to the Woz Monitor when they finish, matching the original ACI. Commands such as `L`, `M`, `D`, `?`, and map-based `R [FILE.DAT]` leave the ACI at its `*` prompt.
+
 > **SD root folder:** `/apple1` is the default. Choose another folder at build time with `cmake -DAPPLE1_ROOT=myfolder ..` (a plain name, no slashes); all tape and autoloaded images then use `/myfolder/tape/`.
 
 > **Boot Autoloading via `.MAP` Files:** Any image in `/apple1/tape/` whose `.MAP` file contains the `AUTO` directive (either on its own line or after a range, e.g., `E000.EFFF AUTO`) is automatically loaded into RAM at cold boot. Because Integer BASIC on the original Apple-1 was distributed on cassette tape rather than ROM, placing `BASIC.DAT` + `BASIC.MAP` (with `AUTO`) in `/apple1/tape/` allows BASIC—or any other image—to load at power-up while remaining intact across `Ctrl-]` warm resets.
