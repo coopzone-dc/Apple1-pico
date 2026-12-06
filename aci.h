@@ -20,7 +20,7 @@ typedef struct {
 } aci_host_t;
 
 /* Execute the command line the ACI ROM left in the monitor buffer ($0200). */
-/* Returns true when a range-based W/R command should return to the Woz Monitor. */
+/* Returns true only for physical, filename-free W/R transfers that return to Woz Monitor. */
 bool aci_execute(const aci_host_t *host);
 
 /* Scan <APPLE1_ROOT>/tape for .MAP files containing the AUTO flag and load their

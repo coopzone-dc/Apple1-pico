@@ -645,7 +645,10 @@ bool aci_execute(const aci_host_t *h)
         }
     }
 
-    bool leave_aci = nr > 0 && !from_map;
+    /* Filename-based and map-based SD operations stay at the ACI prompt.
+     * The only commands that leave it are the physical no-filename W/R
+     * transfers handled above. */
+    bool leave_aci = false;
     if (!valid_tape_name(name)) { fail(h, "NAME"); return leave_aci; }
 
     const char *err = NULL;

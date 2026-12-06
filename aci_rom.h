@@ -2,8 +2,9 @@
  * Entered with C100R from the Woz Monitor. Shows a '*' prompt and reads a line
  * into the monitor's buffer at $0200 (same editing keys as the monitor), then
  * writes to the trap register $C0F0, where the emulator executes the command
- * line; range-based W/R transfers return to the Woz Monitor, while other ACI
- * commands return to the '*' prompt. A blank line also returns to the monitor.
+ * line; physical, filename-free W/R transfers return to the Woz Monitor,
+ * while SD-card commands return to the '*' prompt. A blank line also returns
+ * to the monitor.
  * Source: asm/aci.asm
  */
 #ifndef ACI_ROM_H

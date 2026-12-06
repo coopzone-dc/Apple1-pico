@@ -4,9 +4,10 @@
 ; Enter with C100R from the Woz Monitor. Shows the '*' prompt and reads one
 ; line into the monitor's input buffer at $0200 (same keys as the monitor:
 ; '_' rubout, ESC starts the line again). The line is then handed to the
-; emulator by writing to the trap register. Range-based W/R commands return to
-; the Woz Monitor; management commands return to the '*' prompt. A blank line
-; also leaves the ACI and returns to the Woz Monitor.
+; emulator by writing to the trap register. Physical, filename-free W/R
+; commands return to the Woz Monitor; SD-card and management commands return
+; to the '*' prompt. A blank line also leaves the ACI and returns to the Woz
+; Monitor.
 ;
 ; Machine code is embedded in aci_rom.h (60 bytes, remainder of the page $FF).
 ; Assembles at ORG $C100 with any 6502 assembler.
@@ -14,7 +15,7 @@
 
 IN      EQU $0200       ; monitor line buffer (characters stored with bit 7 set)
 TRAP    EQU $C0F0       ; write here = "execute the line in IN" (emulator trap)
-STATUS  EQU $C0F1       ; nonzero after a range-based W/R command
+STATUS  EQU $C0F1       ; nonzero after a physical, filename-free W/R command
 KBD     EQU $D010       ; PIA keyboard data
 KBDCR   EQU $D011       ; PIA keyboard control (bit 7 = key ready)
 ECHO    EQU $FFEF       ; Woz Monitor: print character in A
@@ -46,7 +47,7 @@ NEXTCH  LDA KBDCR
 EXEC    TYA             ; Y = length of the line (0 = blank line)
         BEQ EXIT        ;   blank: leave the ACI
         STA TRAP        ; emulator runs the command line
-        LDA STATUS      ; range-based W/R means return to WozMon
+        LDA STATUS      ; physical tape W/R means return to WozMon
         BEQ PROMPT      ; otherwise prompt for another ACI command
 EXIT    JMP MONESC      ; back to the monitor
 

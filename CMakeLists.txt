@@ -28,12 +28,15 @@ if (NOT APPLE1_ROOT MATCHES "^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
     message(FATAL_ERROR "APPLE1_ROOT must be a plain folder name (no slashes), got: '${APPLE1_ROOT}'")
 endif()
 
-add_executable(apple1 main.c aci.c hw_config.c)
+add_executable(apple1 main.c aci.c hw_config.c usb_descriptors.c)
 target_compile_definitions(apple1 PRIVATE APPLE1_ROOT="${APPLE1_ROOT}")
 target_include_directories(apple1 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(apple1 PRIVATE -O2 -Wall)
+target_compile_definitions(apple1 PRIVATE CFG_TUSB_OS=OPT_OS_PICO
+    PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=0
+    PICO_STDIO_USB_ENABLE_TINYUSB_INIT=0)
 #target_link_libraries(apple1 pico_stdlib no-OS-FatFS-SD-SDIO-SPI-RPi-Pico)
-target_link_libraries(apple1 pico_stdlib hardware_adc no-OS-FatFS-SD-SDIO-SPI-RPi-Pico)
+target_link_libraries(apple1 pico_stdlib pico_unique_id tinyusb_device hardware_adc no-OS-FatFS-SD-SDIO-SPI-RPi-Pico)
 
 # Console over USB CDC, not UART
 pico_enable_stdio_usb(apple1 1)

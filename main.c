@@ -1,12 +1,14 @@
 /*
  * Apple-1 emulator for Raspberry Pi Pico (RP2040) / Pico 2 (RP2350).
- * Console (keyboard + display) is the USB CDC serial port.
+ * USB CDC0 is the keyboard/display console; USB CDC1 is the emulated ACIA.
  *
  * Memory map
  *   $0000-$BFFF  RAM   (48 KB, contiguous)
  *   $C000-$C0FF  Cassette interface I/O - RESERVED. $C0F0 = emulator trap register
  *   $C100-$C1FF  Emulated cassette interface ROM (C100R), "tape" = file on SD card
- *   $C200-$CFFF  RAM
+ *   $C200-$C3FF  RAM
+ *   $C400-$C4FF  68B50 ACIA I/O ($C400 control/status, $C401 data)
+ *   $C500-$CFFF  RAM
  *   $D000-$D0FF  6821 PIA (keyboard/display at $D010-$D013)
  *   $D100-$FEFF  RAM   (e.g. BASIC at $E000-$EFFF if flagged AUTO in <APPLE1_ROOT>/tape)
  *   $FF00-$FFFF  Woz Monitor ROM
@@ -19,6 +21,7 @@
 #include <string.h>
 #include "pico/stdlib.h"
 #include "pico/stdio_usb.h"
+#include "tusb.h"
 
 #include "wozmon.h"       /* wozmon_rom[256]                              */
 #include "aci_rom.h"      /* aci_rom[256]: cassette interface ROM at $C100 */
@@ -59,7 +62,7 @@ static void led_flash(unsigned n)
 /* ------------------------------------------------------------------------ */
 /* Memory                                                                   */
 /* ------------------------------------------------------------------------ */
-enum { K_RAM = 0, K_ROM, K_PIA, K_ACI };
+enum { K_RAM = 0, K_ROM, K_PIA, K_ACI, K_ACIA };
 
 static uint8_t  mem[65536];
 static uint8_t  kind[256];            /* what each 256-byte page is */
@@ -72,6 +75,7 @@ static const region_t regions[] = {
     { 0x00, 0xFF, K_RAM },    /* default: everything is RAM                */
     { 0xC0, 0xC0, K_ACI },    /* $C000-$C0FF cassette I/O (reserved)       */
     { 0xC1, 0xC1, K_ROM },    /* $C100-$C1FF cassette interface ROM        */
+    { 0xC4, 0xC4, K_ACIA },   /* $C400-$C4FF 68B50 ACIA                     */
     { 0xD0, 0xD0, K_PIA },    /* $D000-$D0FF keyboard/display PIA          */
     { 0xFF, 0xFF, K_ROM },    /* $FF00-$FFFF Woz Monitor                   */
 };
@@ -247,17 +251,132 @@ static void    aci_write(uint16_t addr, uint8_t v)
 }
 
 /* ------------------------------------------------------------------------ */
+/* Polled 68B50 ACIA at $C400/$C401. The simulated ACIA clock is 19.2 kHz, */
+/* limiting the fastest supported setting to 19,200 baud at divide-by-1.  */
+#define ACIA_CLOCK_HZ       19200u
+#define ACIA_TX_QUEUE_SIZE  128u
+#define ACIA_STATUS_RDRF    0x01
+#define ACIA_STATUS_TDRE    0x02
+#define ACIA_STATUS_OVRN    0x20
+#define ACIA_STATUS_FE      0x10
+#define ACIA_STATUS_PE      0x40
+
+static struct {
+    uint8_t control, rx_data, rx_errors;
+    bool rx_full;
+    uint8_t tx_queue[ACIA_TX_QUEUE_SIZE];
+    unsigned tx_head, tx_count;
+    uint64_t tx_next_us;
+} acia;
+
+static void acia_reset(void)
+{
+    memset(&acia, 0, sizeof acia);
+}
+
+static unsigned acia_baud(void)
+{
+    switch (acia.control & 3) {
+    case 0: return ACIA_CLOCK_HZ;
+    case 1: return ACIA_CLOCK_HZ / 16;
+    case 2: return ACIA_CLOCK_HZ / 64;
+    default: return 0; /* master reset */
+    }
+}
+
+static unsigned acia_frame_bits(void)
+{
+    unsigned c = acia.control;
+    unsigned data_bits = (c & 0x10) ? 8 : 7;
+    unsigned parity_bits = ((c & 0x10) && !(c & 0x08)) ? 0 : 1;
+    unsigned stop_bits = (c & 0x08) ? 1 : 2;
+    return 1 + data_bits + parity_bits + stop_bits; /* start + payload + parity + stop */
+}
+
+static uint8_t acia_status(void)
+{
+    uint8_t s = 0;
+    if (acia.rx_full) s |= ACIA_STATUS_RDRF | acia.rx_errors;
+    if (acia.tx_count < ACIA_TX_QUEUE_SIZE) s |= ACIA_STATUS_TDRE;
+    return s;
+}
+
+static uint8_t acia_read(uint16_t addr)
+{
+    if (addr & 1) {
+        uint8_t value = acia.rx_data;
+        acia.rx_full = false;
+        acia.rx_errors = 0;
+        return value;
+    }
+    return acia_status();
+}
+
+static void acia_write(uint16_t addr, uint8_t value)
+{
+    if (!(addr & 1)) {
+        acia.control = value;
+        if ((value & 3) == 3) acia_reset();
+        return;
+    }
+    if (acia.tx_count < ACIA_TX_QUEUE_SIZE) {
+        unsigned tail = (acia.tx_head + acia.tx_count) % ACIA_TX_QUEUE_SIZE;
+        acia.tx_queue[tail] = value;
+        ++acia.tx_count;
+    }
+}
+
+/* Move incoming CDC1 bytes into the ACIA receive register and clock queued
+ * transmit characters to CDC1 at the baud selected through the control bits. */
+static void acia_service(void)
+{
+    /* Keep bytes in TinyUSB's receive FIFO until the 6502 has consumed the
+     * current ACIA receive register. Draining the FIFO here used to discard
+     * every byte after the first one in a USB packet. */
+    if (!acia.rx_full && tud_cdc_n_available(1)) {
+        uint8_t value;
+        if (tud_cdc_n_read(1, &value, 1) == 1) {
+            acia.rx_data = value;
+            acia.rx_full = true;
+        }
+    }
+
+    unsigned baud = acia_baud();
+    if (!baud) return;
+    uint64_t now = time_us_64();
+    if (acia.tx_count && !acia.tx_next_us) acia.tx_next_us = now;
+    while (acia.tx_count && now >= acia.tx_next_us) {
+        uint8_t value = acia.tx_queue[acia.tx_head];
+        if (tud_cdc_n_connected(1)) {
+            if (!tud_cdc_n_write_available(1)) break;
+            tud_cdc_n_write(1, &value, 1);
+            tud_cdc_n_write_flush(1);
+        }
+        acia.tx_head = (acia.tx_head + 1) % ACIA_TX_QUEUE_SIZE;
+        --acia.tx_count;
+        uint64_t frame_us = ((uint64_t)acia_frame_bits() * 1000000ull + baud - 1) / baud;
+        if (!frame_us) frame_us = 1;
+        acia.tx_next_us += frame_us;
+    }
+}
+
+/* ------------------------------------------------------------------------ */
 /* CPU bus                                                                  */
 /* ------------------------------------------------------------------------ */
 static uint8_t __not_in_flash_func(special_read)(uint16_t addr)
 {
-    return (kind[addr >> 8] == K_PIA) ? pia_read(addr) : aci_read(addr);
+    uint8_t k = kind[addr >> 8];
+    if (k == K_PIA) return pia_read(addr);
+    if (k == K_ACIA) return acia_read(addr);
+    return aci_read(addr);
 }
 
 static void __not_in_flash_func(special_write)(uint16_t addr, uint8_t v)
 {
-    if (kind[addr >> 8] == K_PIA) pia_write(addr, v);
-    else                          aci_write(addr, v);
+    uint8_t k = kind[addr >> 8];
+    if (k == K_PIA) pia_write(addr, v);
+    else if (k == K_ACIA) acia_write(addr, v);
+    else aci_write(addr, v);
 }
 
 static inline uint8_t bus_read(uint16_t addr)
@@ -280,6 +399,7 @@ static inline void bus_write(uint16_t addr, uint8_t v)
 static void machine_reset(void)
 {
     memset(&pia, 0, sizeof pia);         /* RESET also clears the PIA registers */
+    acia_reset();
     last_in = 0;
     reset_req = false;
     cpu_reset();                         /* RAM contents are left alone, as on hardware */
@@ -287,15 +407,28 @@ static void machine_reset(void)
 
 int main(void)
 {
+    tusb_init();                         /* custom descriptors expose two CDC ports */
     stdio_init_all();
     led_init();
     led_flash(LED_FLASHES_BOOT);         /* power-up: sign of life even with no terminal */
     map_init();
 
-    while (!stdio_usb_connected()) sleep_ms(20);
-    sleep_ms(300);                       /* let the terminal settle */
+    uint64_t cdc0_stable_since = 0;
+    for (;;) {
+        tud_task();                        /* service control and CDC transfers */
+        if (stdio_usb_connected()) {
+            uint64_t now = time_us_64();
+            if (!cdc0_stable_since) cdc0_stable_since = now;
+            if (now - cdc0_stable_since >= 100000) break; /* DTR stable for 100 ms */
+        } else {
+            cdc0_stable_since = 0;
+        }
+        sleep_ms(1);
+    }
 
     out_str("\r\nAPPLE-1 ON PICO " APP_VERSION "   (CTRL-] = RESET)\r\n");
+    out_flush();                         /* show the banner before SD-card autoload */
+    stdio_flush();                       /* drain CDC0 before starting lengthy SD work */
 
     led_set(true);
     int loaded = aci_autoload(&aci_host);
@@ -312,6 +445,8 @@ int main(void)
 
     for (;;) {
         emu_cycles += cpu_run(SLICE_CYCLES);
+        tud_task();
+        acia_service();
         out_flush();
 
         if (reset_req) {

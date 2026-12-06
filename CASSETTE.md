@@ -67,7 +67,7 @@ The emulator prints `*` and waits for a command.
 | `?` | Console | Print summary of available commands |
 | *(Blank line / RETURN)* | Console | Exit ACI and return to the Woz Monitor (`\`) |
 
-Range-based `W` and `R` transfers return to the Woz Monitor when they finish, matching the original ACI. Commands such as `L`, `M`, `D`, `?`, and map-based `R [FILE.DAT]` leave the ACI at its `*` prompt.
+Physical cassette range transfers (`W` or `R` without a filename) return to the Woz Monitor when they finish. SD-card operations—including range-based commands with a filename and map-based `R [FILE.DAT]`—return to the ACI `*` prompt. Commands such as `L`, `M`, `D`, and `?` also stay at `*`.
 
 > **SD root folder:** `/apple1` is the default. Choose another folder at build time with `cmake -DAPPLE1_ROOT=myfolder ..` (a plain name, no slashes); all tape and autoloaded images then use `/myfolder/tape/`.
 
