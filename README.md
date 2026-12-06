@@ -34,11 +34,50 @@ Just like the original Apple-1—where only the Woz Monitor resided in ROM and I
 ```
 `apple1` is the default root folder. Choose another one at build time with `cmake -DAPPLE1_ROOT=myfolder ..` (a plain folder name, no slashes); all tape and autoloaded images then use `/myfolder/tape/`.
 
+### Boot-Time ROM Overrides
+
+An `AUTO`-flagged image can replace bytes in the emulated ROM pages `$C100–$C1FF` (ACI) and `$FF00–$FFFF` (Woz Monitor) during cold boot. For example, to load a custom 256-byte Woz Monitor, put its bytes in `CUSTOMMON.DAT` and use this map:
+
+```text
+AUTO
+FF00.FFFF
+```
+
+The built-in ROM contents remain the defaults wherever an AUTO image does not write. This ROM-write permission applies only to boot autoloading; ordinary cassette `R` loads and emulated 6502 writes still ignore ROM destinations. PIA and ACI I/O pages remain protected from autoload writes.
+
+## CMake Configuration Options
+
+CMake options can be supplied as `-DNAME=value` when configuring a build. These values are saved in that build directory's CMake cache, so use a separate build directory for each board configuration.
+
+| Option | Default | Purpose |
+| :--- | :--- | :--- |
+| `PICO_BOARD` | `pico` (Pico SDK default) | Selects the hardware board definition. Use `pico` for Raspberry Pi Pico (RP2040) or `pico2` for Raspberry Pi Pico 2 (RP2350). The board choice also selects the matching SDK platform. |
+| `APPLE1_ROOT` | `apple1` | Name of the top-level folder used for emulator files on the SD card. Use a plain folder name without slashes, for example `-DAPPLE1_ROOT=retroapple`. |
+| `PICO_SDK_PATH` | From the `PICO_SDK_PATH` environment variable | Path to the Raspberry Pi Pico SDK checkout. Pass `-DPICO_SDK_PATH=/path/to/pico-sdk` to select it for a build. |
+| `FATFS_DIR` | `lib/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico` in this project | Path to the FatFs SD-card library. Change this only if the library is kept elsewhere. |
+| `PICO_USE_FASTEST_SUPPORTED_CLOCK` | `0` | With a Pico SDK version that supports it, set to `1` to select the fastest officially supported system clock for the selected platform. This is an SDK-selected clock, not a setting for an arbitrary overclock frequency. |
+
+Examples:
+
+```bash
+# Raspberry Pi Pico (RP2040)
+cmake -S . -B build-pico -DPICO_BOARD=pico
+
+# Raspberry Pi Pico 2 (RP2350), storing emulator files under /retroapple/tape/
+cmake -S . -B build-pico2 -DPICO_BOARD=pico2 -DAPPLE1_ROOT=retroapple
+
+# Pico using the fastest clock supported by the installed Pico SDK
+cmake -S . -B build-fast -DPICO_BOARD=pico -DPICO_USE_FASTEST_SUPPORTED_CLOCK=1
+cmake --build build-fast -j4
+```
+
+The emulator still runs the Apple-1 CPU at its software-throttled **1.022727 MHz**. The Pico system clock affects the microcontroller's available processing headroom; it does not change the emulated Apple-1 clock. The project does not currently expose a custom MHz clock option. For example, Pico SDK 2.1.1 added a supported **200 MHz** system clock configuration for RP2040; the fastest-clock flag uses what the installed SDK supports. See the [Pico SDK board selection guidance](https://github.com/raspberrypi/pico-sdk#building) and [SDK release notes for clock support](https://github.com/raspberrypi/pico-sdk/releases) for details that depend on your installed SDK version.
+
 ---
 
 ## 2. Building & Flashing
 
-1. Ensure `PICO_SDK_PATH` is set in your environment and the FatFs submodule is present in `lib/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico`.
+1. Ensure `PICO_SDK_PATH` is set in your environment and the included FatFs library has `lib/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico/src/CMakeLists.txt`.
 2. Build for **Raspberry Pi Pico (RP2040)** or **Pico 2 (RP2350)**:
    ```bash
    mkdir build && cd build
@@ -53,14 +92,14 @@ Just like the original Apple-1—where only the Woz Monitor resided in ROM and I
 ## 3. User Operating Guide
 
 ### Connecting a Serial Terminal
-Open any serial terminal (PuTTY, Tera Term, `minicom`, `screen`, or `tio`) on the Pico's USB serial port. Because the emulator waits for a USB CDC host connection before booting, the welcome banner appears immediately once your terminal connects, along with a line for each `AUTO`-flagged tape image loaded into RAM:
+Open any serial terminal (PuTTY, Tera Term, `minicom`, `screen`, or `tio`) on the Pico's USB serial port. Because the emulator waits for a USB CDC host connection before booting, the welcome banner appears immediately once your terminal connects, along with a line for each `AUTO`-flagged tape image loaded into emulated memory:
 
 ```text
-APPLE-1 ON PICO   (CTRL-] = RESET)
+APPLE-1 ON PICO v2.0   (CTRL-] = RESET)
 AUTOLOAD: BASIC.DAT (E000.EFFF)
 ```
 
-* **Reset Key (`Ctrl-]`):** Acts as the Apple-1 hardware **RESET** button. Clears the 6821 PIA registers, resets the 6502 CPU vector to `$FF00` (Woz Monitor), flashes the LED once, and preserves all RAM contents (including BASIC and any other autoloaded images).
+* **Reset Key (`Ctrl-]`):** Acts as the Apple-1 hardware **RESET** button. Clears the 6821 PIA registers, resets the 6502 CPU from `$FFFC–$FFFD`, flashes the LED once, and preserves RAM and any AUTO-loaded ROM overlays.
 * **Uppercase Conversion:** Lowercase letters typed on a modern keyboard are automatically converted to uppercase to match the Apple-1's ASCII character set.
 * **Backspace / Delete:** Both `Backspace` (`0x08`) and `DEL` (`0x7F`) map to the Apple-1 rubout character (`_`).
 
@@ -96,13 +135,13 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 | :--- | :--- | :--- | :--- |
 | `$0000 – $BFFF` | `K_RAM` | 48 KB | Contiguous user RAM (Zero Page `$00`, Stack `$01`, Monitor Buffer `$0200`) |
 | `$C000 – $C0FF` | `K_ACI` | 256 B | Cassette I/O space (`$C0F0` = `ACI_TRAP_ADDR` firmware hook) |
-| `$C100 – $C1FF` | `K_ROM` | 256 B | Emulated Apple Cassette Interface ROM (`aci_rom.h`) |
+| `$C100 – $C1FF` | `K_ROM` | 256 B | Emulated Apple Cassette Interface ROM (`aci_rom.h`); replaceable by an AUTO image at boot |
 | `$C200 – $CFFF` | `K_RAM` | 3.5 KB | Contiguous user RAM |
 | `$D000 – $D0FF` | `K_PIA` | 256 B | Motorola 6821 PIA (`$D010–$D013` keyboard & display I/O) |
 | `$D100 – $DFFF` | `K_RAM` | 3.75 KB | Contiguous user RAM |
 | `$E000 – $EFFF` | `K_RAM` | 4 KB | Read/write RAM (e.g., Integer BASIC autoloaded from `<APPLE1_ROOT>/tape`) |
 | `$F000 – $FEFF` | `K_RAM` | 3.75 KB | Contiguous user RAM (available for Krusader or custom tape images) |
-| `$FF00 – $FFFF` | `K_ROM` | 256 B | Steve Wozniak's Woz Monitor ROM (`wozmon.h`) |
+| `$FF00 – $FFFF` | `K_ROM` | 256 B | Steve Wozniak's Woz Monitor ROM (`wozmon.h`); replaceable by an AUTO image at boot |
 
 ---
 
@@ -128,4 +167,4 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 * **`machine_reset()`**
   Clears the 6821 PIA state and invokes `cpu_reset()` to load the 6502 Program Counter from `$FFFC–$FFFD`, leaving all RAM contents untouched.
 * **`main()`**
-  Initializes USB stdio and the status LED, builds the memory map, waits for a USB terminal connection, calls `aci_autoload(&aci_host)` to load any `AUTO`-flagged tape images from `<APPLE1_ROOT>/tape` into RAM, and enters the main emulation loop. Executes `cpu_run(SLICE_CYCLES)` (1,000 cycles ≈ 1 ms per slice) and paces execution against `time_us_64()` so the virtual 6502 runs at the authentic **1.022727 MHz** Apple-1 clock speed.
+  Initializes USB stdio and the status LED, builds the memory map, waits for a USB terminal connection, calls `aci_autoload(&aci_host)` to load any `AUTO`-flagged tape images from `<APPLE1_ROOT>/tape` into RAM or ROM pages, and enters the main emulation loop. Executes `cpu_run(SLICE_CYCLES)` (1,000 cycles ≈ 1 ms per slice) and paces execution against `time_us_64()` so the virtual 6502 runs at the authentic **1.022727 MHz** Apple-1 clock speed.

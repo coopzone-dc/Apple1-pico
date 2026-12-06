@@ -24,6 +24,8 @@
 #include "aci_rom.h"      /* aci_rom[256]: cassette interface ROM at $C100 */
 #include "aci.h"          /* SD-card "tape" command executor              */
 
+#define APP_VERSION "v2.0"
+
 /* ------------------------------------------------------------------------ */
 /* Configuration                                                            */
 /* ------------------------------------------------------------------------ */
@@ -216,17 +218,30 @@ static void pia_write(uint16_t addr, uint8_t v)
 /* ------------------------------------------------------------------------ */
 static uint8_t aci_mem_read(uint16_t a)             { return mem[a]; }
 static void    aci_mem_write(uint16_t a, uint8_t v) { if (kind[a >> 8] == K_RAM) mem[a] = v; }
+static void    aci_autoload_mem_write(uint16_t a, uint8_t v)
+{
+    uint8_t k = kind[a >> 8];
+    if (k == K_RAM || k == K_ROM) mem[a] = v;
+}
 static void    aci_put(char c)                      { dsp_putc((uint8_t)c); }
 
-static const aci_host_t aci_host = { aci_mem_read, aci_mem_write, aci_put };
+static const aci_host_t aci_host = {
+    aci_mem_read, aci_mem_write, aci_autoload_mem_write, aci_put
+};
 
-static uint8_t aci_read(uint16_t addr) { (void)addr; return 0xFF; }
+static bool aci_return_to_monitor;
+
+static uint8_t aci_read(uint16_t addr)
+{
+    if (addr == ACI_STATUS_ADDR) return aci_return_to_monitor ? 1 : 0;
+    return 0xFF;
+}
 static void    aci_write(uint16_t addr, uint8_t v)
 {
     (void)v;
     if (addr == ACI_TRAP_ADDR) {
         led_set(true);                      /* LED on while the SD card is busy */
-        aci_execute(&aci_host);
+        aci_return_to_monitor = aci_execute(&aci_host);
         led_set(false);
     }
 }
@@ -280,7 +295,7 @@ int main(void)
     while (!stdio_usb_connected()) sleep_ms(20);
     sleep_ms(300);                       /* let the terminal settle */
 
-    out_str("\r\nAPPLE-1 ON PICO   (CTRL-] = RESET)\r\n");
+    out_str("\r\nAPPLE-1 ON PICO " APP_VERSION "   (CTRL-] = RESET)\r\n");
 
     led_set(true);
     int loaded = aci_autoload(&aci_host);
