@@ -6,7 +6,7 @@
 
 /* Everything the emulator keeps on the SD card lives under this folder:
  *     /apple1/tape/                    tape files (FILE.DAT + FILE.MAP)
- *                                      (.MAP files with an AUTO line load at boot)
+ *                                      (.MAP files may include AUTO and ENTRY metadata)
  * Change it with  cmake -DAPPLE1_ROOT=name  (no leading or trailing slash). */
 #ifndef APPLE1_ROOT
 #define APPLE1_ROOT "apple1"

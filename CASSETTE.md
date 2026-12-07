@@ -58,10 +58,11 @@ The emulator prints `*` and waits for a command.
 | `0300.03FFR` | **Physical Cassette** | Load `$0300–$03FF` from tape via `GP26` (no filename given) |
 | `0100.01FFW 0300.03FFW` | **Physical Cassette** | Record multiple non-contiguous ranges back-to-back in one pass |
 | `0300.03FFW FILE.DAT` | **SD Card** | Save `$0300–$03FF` to `/apple1/tape/FILE.DAT` + `FILE.MAP` |
-| `E000.EFFFW BASIC.DAT AUTO` | **SD Card (Autoload)** | Save `$E000–$EFFF` to `/apple1/tape/BASIC.DAT` and add `AUTO` to `BASIC.MAP` for automatic boot loading |
+| `0300.03FFW GAME.DAT ENTRY 300` | **SD Card** | Save an `ENTRY 0300` reminder in `GAME.MAP`; it is shown by `L`/`DIR` and does not run the program |
+| `E000.EFFFW BASIC.DAT AUTO ENTRY E000` | **SD Card (Autoload)** | Save `$E000–$EFFF`, mark it for boot loading, and record `ENTRY E000` as a directory reminder |
 | `0300.03FFR FILE.DAT` | **SD Card** | Load `/apple1/tape/FILE.DAT` into `$0300–$03FF` |
 | `R [FILE.DAT]` | **SD Card** | Load `/apple1/tape/FILE.DAT` (or `TAPE.DAT`) using `.MAP` ranges |
-| `L` or `DIR` | **SD Card** | List all `.MAP`-indexed tape files in `/apple1/tape` (`[AUTO]` marks boot-loaded images) |
+| `L` or `DIR` | **SD Card** | List all `.MAP`-indexed tape files in `/apple1/tape` (`[AUTO]` marks boot-loaded images; `ENTRY` shows the saved entry point) |
 | `M OLD.DAT NEW.DAT` | **SD Card** | Rename a tape image and its companion `.MAP` file |
 | `D FILE.DAT` | **SD Card** | Delete a tape image and its companion `.MAP` file |
 | `?` | Console | Print summary of available commands |
@@ -70,6 +71,8 @@ The emulator prints `*` and waits for a command.
 Physical cassette range transfers (`W` or `R` without a filename) return to the Woz Monitor when they finish. SD-card operations—including range-based commands with a filename and map-based `R [FILE.DAT]`—return to the ACI `*` prompt. Commands such as `L`, `M`, `D`, and `?` also stay at `*`.
 
 > **SD root folder:** `/apple1` is the default. Choose another folder at build time with `cmake -DAPPLE1_ROOT=myfolder ..` (a plain name, no slashes); all tape and autoloaded images then use `/myfolder/tape/`.
+
+> **Entry point reminder:** Add `ENTRY 0300` to a `.MAP` file, or save it from the `*` prompt with `0300.03FFW GAME.DAT ENTRY 300`. The `L`/`DIR` listing displays the address as a reminder; it does not start the program or change the behavior of `R` loads. `AUTO` and `ENTRY` can be combined in either order.
 
 > **Boot Autoloading via `.MAP` Files:** Any image in `/apple1/tape/` whose `.MAP` file contains the `AUTO` directive (either on its own line or after a range, e.g., `E000.EFFF AUTO`) is automatically loaded at cold boot. AUTO maps may target RAM or replace the emulated ROM pages `$C100–$C1FF` (ACI) and `$FF00–$FFFF` (Woz Monitor). To replace the full Woz Monitor, save its 256 bytes as `CUSTOMMON.DAT` and give it a `CUSTOMMON.MAP` containing `AUTO` and `FF00.FFFF`. Built-in ROM bytes remain wherever the image does not write. Normal cassette loads and emulated 6502 writes remain ROM-protected; ACI and PIA I/O pages are never writable by autoload.
 
@@ -105,7 +108,7 @@ Physical cassette range transfers (`W` or `R` without a filename) return to the 
 ### Core Functions in `aci.c`
 
 * **`aci_execute(const aci_host_t *h)`**
-  Reads the user's command line from Apple-1 RAM at `$0200`, tokenizes memory ranges, filename, and optional `AUTO` keyword, and dispatches either to the physical cassette routines (`nr > 0 && nw == 0`) or the FatFs SD-card routines.
+  Reads the user's command line from Apple-1 RAM at `$0200`, tokenizes memory ranges, filename, and optional `AUTO`/`ENTRY address` metadata, and dispatches either to the physical cassette routines (`nr > 0 && nw == 0`) or the FatFs SD-card routines.
 * **`aci_autoload(const aci_host_t *h)`**
   Scans `/apple1/tape` at cold boot for any `.MAP` file containing the `AUTO` flag and loads its companion binary image into emulated RAM or ROM pages via `h->autoload_write()`.
 * **`tape_audio_write(const aci_host_t *h, const range_t *rg, unsigned nr)`**
