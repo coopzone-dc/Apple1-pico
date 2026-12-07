@@ -28,11 +28,13 @@ Just like the original Apple-1—where only the Woz Monitor resided in ROM and I
 /apple1
        └── tape/
            ├── BASIC.DAT            # Apple-1 Integer BASIC binary image
-           ├── BASIC.MAP            # Map file with "AUTO" + "E000.EFFF" (loaded at boot)
+           ├── BASIC.MAP            # Map file with "AUTO", "ENTRY E000" + "E000.EFFF"
            ├── PROGRAM.DAT          # Saved binary tape images
-           └── PROGRAM.MAP          # Memory range map ("0300.03FF", loaded on demand via *R)
+           └── PROGRAM.MAP          # Range map; optional ENTRY address shown by *L/*DIR
 ```
 `apple1` is the default root folder. Choose another one at build time with `cmake -DAPPLE1_ROOT=myfolder ..` (a plain folder name, no slashes); all tape and autoloaded images then use `/myfolder/tape/`.
+
+Add `ENTRY 0300` to a `.MAP`, or save it with `0300.03FFW PROGRAM.DAT ENTRY 300`. The address is shown by `L`/`DIR` as a reminder; it does not automatically run the program. `AUTO` and `ENTRY` can be used together.
 
 ### Boot-Time ROM Overrides
 
