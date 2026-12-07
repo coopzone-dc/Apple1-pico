@@ -18,11 +18,5 @@ Boot-time autoloading (for Integer BASIC, Krusader, etc.):
   Start BASIC with E000R in the Woz Monitor. Pressing Ctrl-] resets the CPU and PIA while
   leaving all autoloaded images intact in RAM.
 
-Entry point reminder (display-only):
-  Save an optional entry address with a tape image, for example
-  "0300.03FFW GAME.DAT ENTRY 300". This adds "ENTRY 0300" to GAME.MAP and the
-  address appears in the *L / *DIR listing. It does not run the program.
-  ENTRY can be combined with AUTO, for example "E000.EFFFW BASIC.DAT AUTO ENTRY E000".
-
 The BASIC image is not supplied with the project. The folder name comes from the CMake
 option APPLE1_ROOT (default "apple1").
