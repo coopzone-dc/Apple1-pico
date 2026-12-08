@@ -14,26 +14,30 @@ The cassette interface uses the first available digital GPIO pin (**GP0**) for F
 | **Tape In (`R`)** | `GP26` / `ADC0` (Pin 31) | Cassette `EAR` / Headphone → Pico | AC audio coupled onto a 1.65 V DC midpoint bias |
 | **Ground** | `GND` (e.g., Pin 3 / Pin 38) | Common Ground | Connect to audio jack sleeve |
 
-### Recommended Interface Circuit
+### Recommended Interface Circuit (Wiring Schematic)
 
 ```text
-TAPE OUT (Pico -> Cassette Recorder MIC / Line-In)
---------------------------------------------------
-Pico GP0 (Pin 1) ---[10k]----------[100R]-----GND
-                            |
-                            ||--------> Cassette MIC / Line-In Tip
-                             1uF-10uF
-                            +-------------------+----> Cassette GND (Sleeve)
+  WRITING TO TAPE (Pico -> Cassette Recorder MIC / Line-In)
+  ---------------------------------------------------------
+                   10k     1uF - 10uF
+  GP0 (Pin 1) o----[]--------||---------+---------> To Cassette MIC
+                        |
+                       [ ] 100ohm
+                        |
+  Pico GND    o--------------------+---------------> To Cassette Sleeve / Ground
 
-TAPE IN (Cassette Recorder EAR / Headphone -> Pico)
----------------------------------------------------
-Pico 3V3(OUT) ----[ 10k ]----+
-                             |
-Cassette EAR Tip ----||------+----> Pico GP26 / ADC0 (Pin 31)
-                   1uF-10uF  |
-Pico GND --------------------+----> [ 10k ] ---- Pico GND & Cassette Sleeve
+
+  READING FROM TAPE (Cassette Recorder EAR / Headphone -> Pico)
+  -------------------------------------------------------------
+  Pico 3.3V   o--------[ 10k ]-----+
+                                   |
+                     1uF - 10uF    +---------> GP26 / ADC0 (Pin 31)
+  Cassette    o---------||---------+
+  EAR / Phones                     |
+                                [ 10k ]
+                                   |
+  Pico GND    o--------------------+---------> To Cassette Sleeve / Ground
 ```
-
 * **DC Blocking (`1 µF – 10 µF`):** Prevents DC bias currents from entering your cassette deck or damaging the Pico's ADC pin.
 * **Output Attenuation:** A cassette deck's `MIC` jack expects ~10–50 mV. Feeding 3.3 V directly will saturate the tape; adjust the 10 kΩ potentiometer until recordings sound clean without distortion.
 * **Input Biasing:** Two equal `10 kΩ` resistors hold `GP26` at `1.65 V` (ADC reading ~2048) so negative audio swings stay safely within `0 V – 3.3 V`.
