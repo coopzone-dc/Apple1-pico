@@ -82,7 +82,7 @@ Physical cassette range transfers (`W` or `R` without a filename) return to the 
 1. Type `C100R` in the Woz Monitor to get the `*` prompt.
 2. Press **RECORD + PLAY** on your cassette recorder.
 3. Type your range command without a filename (e.g., `0300.03FFW`) and press `RETURN`.
-4. The Pico's on-board LED turns on, generates a **10-second 1000 Hz leader tone**, transmits the sync bit and data bytes, outputs a trailing stop cycle, prints `OK`, and turns off the LED.
+4. The Pico's on-board LED flashes during the cassette data transfer. It generates a **10-second 1000 Hz leader tone**, transmits the sync bit and data bytes, outputs a trailing stop cycle, prints `OK`, and turns off the LED.
 5. Press **STOP** on your cassette recorder.
 
 ### Loading from Cassette (`R`)
@@ -90,7 +90,7 @@ Physical cassette range transfers (`W` or `R` without a filename) return to the 
 2. At the `*` prompt, type your range command without a filename (e.g., `0300.03FFR`), **do not press `RETURN` yet**.
 3. Set the cassette player volume to roughly **50%–70%**.
 4. Press **PLAY** on the cassette player, wait ~1–2 seconds into the leader tone, then press `RETURN`.
-5. The Pico calibrates the audio midpoint, locks onto the 1000 Hz header and sync bit, loads the bytes into RAM, and prints `OK`.
+5. The Pico calibrates the audio midpoint, locks onto the 1000 Hz header and sync bit, flashes the on-board LED during the data read, loads the bytes into RAM, and prints `OK`.
 
 ---
 

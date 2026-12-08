@@ -20,7 +20,7 @@ The emulator exposes two virtual serial ports over the Pico's USB connection. Th
 | **SD Card** | `MOSI` | `GP19` (Pin 25) | SPI0 TX |
 | **Cassette** | Audio Out (`W`) | `GP0` (Pin 1) | 1000/2000 Hz FSK output (see [CASSETTE.md](CASSETTE.md)) |
 | **Cassette** | Audio In (`R`) | `GP26` / `ADC0` (Pin 31) | 1.65 V DC-biased audio input |
-| **Status LED** | Activity Indicator | On-board LED (`GP25`) | Flashes on boot/reset; lit during SD/tape I/O |
+| **Status LED** | Activity Indicator | On-board LED (`GP25`) | Flashes on boot/reset and during physical cassette data reads/writes; lit during SD-card I/O |
 
 ### SD Card Directory Layout
 Just like the original Apple-1—where only the Woz Monitor resided in ROM and Integer BASIC was loaded from tape—all SD-card images live in a single unified `/apple1/tape/` folder. Format the microSD card as **FAT32** and place your files in the following structure:
