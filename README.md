@@ -8,12 +8,12 @@ An Apple-1 computer emulator running on the **Raspberry Pi Pico (RP2040)** and *
 
 ## 1. Hardware Setup & Pinout
 
-The emulator exposes two virtual serial ports over the Pico's USB connection. The **first enumerated PC serial port (CDC0)** is the Apple-1 console; the **second (CDC1)** is the emulated 68B50 ACIA at `$C400/$C401`. Open CDC0 first and leave it connected: the emulator waits for this console before printing the startup banner and running the 6502. SPI0 supports an optional microSD card module, and two GPIO pins provide physical cassette tape I/O.
+By default, the emulator exposes two virtual serial ports over the Pico's USB connection. The **first enumerated PC serial port (CDC0)** is the Apple-1 console; the **second (CDC1)** is the emulated 68B50 ACIA at `$C400/$C401`. The ACIA and CDC1 can be disabled at build time with `-DAPPLE1_ENABLE_ACIA=OFF`; that build exposes only CDC0 and maps `$C400–$C4FF` as RAM. Open CDC0 first and leave it connected: the emulator waits for this console before printing the startup banner and running the 6502. SPI0 supports an optional microSD card module, and two GPIO pins provide physical cassette tape I/O.
 
 | Peripheral | Function | Raspberry Pi Pico Pin | Notes |
 | :--- | :--- | :--- | :--- |
 | **USB CDC0** | Apple-1 console | Micro-USB / USB-C | First enumerated PC serial port; open this port for the banner, Woz Monitor, keyboard, and display |
-| **USB CDC1** | Emulated 68B50 ACIA | Same USB connection | Second enumerated PC serial port; independent ACIA byte stream at `$C400/$C401` |
+| **USB CDC1** | Emulated 68B50 ACIA | Same USB connection | Present when `APPLE1_ENABLE_ACIA=ON`; independent ACIA byte stream at `$C400/$C401` |
 | **SD Card** | `MISO` | `GP16` (Pin 21) | SPI0 RX |
 | **SD Card** | `CS` (`SS`) | `GP17` (Pin 22) | SPI0 CSn |
 | **SD Card** | `SCK` | `GP18` (Pin 24) | SPI0 SCK |
@@ -46,7 +46,7 @@ AUTO
 FF00.FFFF
 ```
 
-The built-in ROM contents remain the defaults wherever an AUTO image does not write. This ROM-write permission applies only to boot autoloading; ordinary cassette `R` loads and emulated 6502 writes still ignore ROM destinations. PIA, ACI, and ACIA I/O pages remain protected from autoload writes.
+The built-in ROM contents remain the defaults wherever an AUTO image does not write. This ROM-write permission applies only to boot autoloading; ordinary cassette `R` loads and emulated 6502 writes still ignore ROM destinations. PIA and ACI I/O pages remain protected from autoload writes; the ACIA I/O page is protected when `APPLE1_ENABLE_ACIA=ON`.
 
 ## CMake Configuration Options
 
@@ -56,6 +56,7 @@ CMake options can be supplied as `-DNAME=value` when configuring a build. These 
 | :--- | :--- | :--- |
 | `PICO_BOARD` | `pico` (Pico SDK default) | Selects the hardware board definition. Use `pico` for Raspberry Pi Pico (RP2040) or `pico2` for Raspberry Pi Pico 2 (RP2350). The board choice also selects the matching SDK platform. |
 | `APPLE1_ROOT` | `apple1` | Name of the top-level folder used for emulator files on the SD card. Use a plain folder name without slashes, for example `-DAPPLE1_ROOT=retroapple`. |
+| `APPLE1_ENABLE_ACIA` | `ON` | Build the emulated 68B50 ACIA at `$C400/$C401` and expose its second USB CDC port. Set to `OFF` for a single-port build; `$C400–$C4FF` is then RAM. |
 | `PICO_SDK_PATH` | From the `PICO_SDK_PATH` environment variable | Path to the Raspberry Pi Pico SDK checkout. Pass `-DPICO_SDK_PATH=/path/to/pico-sdk` to select it for a build. |
 | `FATFS_DIR` | `lib/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico` in this project | Path to the FatFs SD-card library. Change this only if the library is kept elsewhere. |
 | `PICO_USE_FASTEST_SUPPORTED_CLOCK` | `0` | With a Pico SDK version that supports it, set to `1` to select the fastest officially supported system clock for the selected platform. This is an SDK-selected clock, not a setting for an arbitrary overclock frequency. |
@@ -68,6 +69,9 @@ cmake -S . -B build-pico -DPICO_BOARD=pico
 
 # Raspberry Pi Pico 2 (RP2350), storing emulator files under /retroapple/tape/
 cmake -S . -B build-pico2 -DPICO_BOARD=pico2 -DAPPLE1_ROOT=retroapple
+
+# Single USB CDC port, without the emulated ACIA
+cmake -S . -B build-no-acia -DAPPLE1_ENABLE_ACIA=OFF
 
 # Pico using the fastest clock supported by the installed Pico SDK
 cmake -S . -B build-fast -DPICO_BOARD=pico -DPICO_USE_FASTEST_SUPPORTED_CLOCK=1
@@ -95,7 +99,7 @@ The emulator still runs the Apple-1 CPU at its software-throttled **1.022727 MHz
 ## 3. User Operating Guide
 
 ### Connecting a Serial Terminal
-Open a serial terminal (PuTTY, Tera Term, `minicom`, `screen`, or `tio`) on the **first enumerated serial port, CDC0**. This is the Apple-1 console. The emulator waits for CDC0 to connect before starting; the banner and Woz Monitor prompt appear here, not on the ACIA port. The second enumerated port, CDC1, is reserved for programs using the emulated ACIA. PC-assigned port names such as `COM3` and `COM4` can vary; use the interface labels **Apple-1 Terminal** and **68B50 ACIA** when available.
+Open a serial terminal (PuTTY, Tera Term, `minicom`, `screen`, or `tio`) on the **first enumerated serial port, CDC0**. This is the Apple-1 console. The emulator waits for CDC0 to connect before starting; the banner and Woz Monitor prompt appear here, not on the ACIA port. When `APPLE1_ENABLE_ACIA=ON`, the second enumerated port, CDC1, is reserved for programs using the emulated ACIA. PC-assigned port names such as `COM3` and `COM4` can vary; use the interface labels **Apple-1 Terminal** and **68B50 ACIA** when available.
 
 ```text
 APPLE-1 ON PICO v2.0   (CTRL-] = RESET)
@@ -106,7 +110,7 @@ AUTOLOAD: BASIC.DAT (E000.EFFF)
 * **Uppercase Conversion:** Lowercase letters typed on a modern keyboard are automatically converted to uppercase to match the Apple-1's ASCII character set.
 * **Backspace / Delete:** Both `Backspace` (`0x08`) and `DEL` (`0x7F`) map to the Apple-1 rubout character (`_`).
 
-### Using the 68B50 ACIA (CDC1)
+### Using the 68B50 ACIA (CDC1; when enabled)
 CDC1 is a separate, full-duplex byte stream connected to the emulated 68B50. Bytes sent by the PC become ACIA receive data; bytes written by 6502 software are sent back to the PC on CDC1. The two PC serial ports are not automatically bridged: the 6502 program must read or write the ACIA registers. The CDC1 host baud setting does not clock USB bytes; the emulated ACIA control register selects the transmit pacing.
 
 | Address | 6502 operation | Function |
@@ -166,7 +170,7 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 | `$C000 – $C0FF` | `K_ACI` | 256 B | Cassette I/O space (`$C0F0` = `ACI_TRAP_ADDR` firmware hook) |
 | `$C100 – $C1FF` | `K_ROM` | 256 B | Emulated Apple Cassette Interface ROM (`aci_rom.h`); replaceable by an AUTO image at boot |
 | `$C200 – $C3FF` | `K_RAM` | 512 B | User RAM |
-| `$C400 – $C4FF` | `K_ACIA` | 256 B | Polled 68B50 ACIA; `$C400` status on read/control on write, `$C401` receive on read/transmit on write |
+| `$C400 – $C4FF` | `K_ACIA` (when enabled) / `K_RAM` (when disabled) | 256 B | Polled 68B50 ACIA; `$C400` status on read/control on write, `$C401` receive on read/transmit on write |
 | `$C500 – $CFFF` | `K_RAM` | 2.75 KB | Contiguous user RAM |
 | `$D000 – $D0FF` | `K_PIA` | 256 B | Motorola 6821 PIA (`$D010–$D013` keyboard & display I/O) |
 | `$D100 – $DFFF` | `K_RAM` | 3.75 KB | Contiguous user RAM |
@@ -182,10 +186,10 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 * **`map_init()`**
   Populates the 256-entry `kind[]` page lookup table from `regions[]`, zeroes all 64 KB of `mem[]`, fills `$C000–$C0FF` with `$FF`, and copies the embedded `aci_rom` (`$C100`) and `wozmon_rom` (`$FF00`) images into place.
 * **`bus_read(uint16_t addr)` / `bus_write(uint16_t addr, uint8_t v)`**
-  Fast-path memory accessors called by `cpu6502.h` on every 6502 bus cycle. Uses `kind[addr >> 8]` with `__builtin_expect` branch hints so standard RAM/ROM accesses execute in a single array lookup, while `K_PIA`, `K_ACI`, and `K_ACIA` pages route to `special_read()` / `special_write()` (placed in SRAM via `__not_in_flash_func`).
+  Fast-path memory accessors called by `cpu6502.h` on every 6502 bus cycle. Uses `kind[addr >> 8]` with `__builtin_expect` branch hints so standard RAM/ROM accesses execute in a single array lookup, while I/O pages (`K_PIA`, `K_ACI`, and `K_ACIA` when enabled) route to `special_read()` / `special_write()` (placed in SRAM via `__not_in_flash_func`).
 
-### 68B50 ACIA & Second USB Serial Port (`$C400–$C401`)
-* USB CDC0 remains the Woz Monitor terminal; USB CDC1 is a separate host serial port for ACIA bytes. Connect to CDC1 to send input to the emulated 6502 or receive bytes written to the ACIA.
+### 68B50 ACIA & Second USB Serial Port (`$C400–$C401`; when enabled)
+* USB CDC0 remains the Woz Monitor terminal; USB CDC1 is a separate host serial port for ACIA bytes. Connect to CDC1 to send input to the emulated 6502 or receive bytes written to the ACIA. Set `APPLE1_ENABLE_ACIA=OFF` at CMake configure time to omit this interface; `$C400–$C4FF` is RAM in that build.
 * The simulated ACIA clock is **19.2 kHz**, so the 68B50 divide-by-1, divide-by-16, and divide-by-64 selections produce 19,200, 1,200, and 300 baud. This caps the simulated rate at 19,200; one fixed clock cannot produce every standard baud rate from those three divisor choices. The ACIA clocks queued output at the selected rate; USB CDC carries bytes without UART wire-level framing. Polling is supported; IRQ behavior is not wired yet.
 * `acia_service()` moves CDC1 input into the ACIA receive register and drains queued transmit data. Additional input remains queued by TinyUSB until the 6502 reads the ACIA data register; parity, framing, and overrun error conditions are not currently modeled.
 
@@ -201,6 +205,6 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 * **`aci_write(uint16_t addr, uint8_t v)`**
   Monitors writes to the `$C000–$C0FF` I/O page. When the `$C100` ROM finishes reading a command line into `$0200` and writes to `ACI_TRAP_ADDR` (`$C0F0`), this function illuminates the status LED and invokes `aci_execute(&aci_host)` in `aci.c`.
 * **`machine_reset()`**
-  Clears the 6821 PIA and ACIA state and invokes `cpu_reset()` to load the 6502 Program Counter from `$FFFC–$FFFD`, leaving all RAM contents untouched.
+  Clears the 6821 PIA and (when enabled) ACIA state and invokes `cpu_reset()` to load the 6502 Program Counter from `$FFFC–$FFFD`, leaving all RAM contents untouched.
 * **`main()`**
-  Initializes TinyUSB with two CDC interfaces, USB stdio, and the status LED; builds the memory map; waits for the CDC0 terminal connection; calls `aci_autoload(&aci_host)` to load any `AUTO`-flagged tape images from `<APPLE1_ROOT>/tape` into RAM or ROM pages; and enters the main emulation loop. Executes `cpu_run(SLICE_CYCLES)` (1,000 cycles ≈ 1 ms per slice), services USB and the ACIA, and paces execution against `time_us_64()` so the virtual 6502 runs at the authentic **1.022727 MHz** Apple-1 clock speed.
+  Initializes TinyUSB with CDC0 and, when enabled, CDC1; builds the memory map; waits for the CDC0 terminal connection; calls `aci_autoload(&aci_host)` to load any `AUTO`-flagged tape images from `<APPLE1_ROOT>/tape` into RAM or ROM pages; and enters the main emulation loop. Executes `cpu_run(SLICE_CYCLES)` (1,000 cycles ≈ 1 ms per slice), services USB and (when enabled) the ACIA, and paces execution against `time_us_64()` so the virtual 6502 runs at the authentic **1.022727 MHz** Apple-1 clock speed.

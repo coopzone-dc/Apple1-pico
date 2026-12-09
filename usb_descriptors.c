@@ -3,14 +3,24 @@
 #include "tusb.h"
 #include "pico/unique_id.h"
 
-enum { STR_LANG = 0, STR_MANUFACTURER, STR_PRODUCT, STR_SERIAL,
-       STR_TERMINAL, STR_ACIA };
-enum { ITF_CDC0 = 0, ITF_CDC0_DATA, ITF_CDC1, ITF_CDC1_DATA,
-       ITF_COUNT };
+#ifndef APPLE1_ENABLE_ACIA
+#define APPLE1_ENABLE_ACIA 1
+#endif
+
+enum { STR_LANG = 0, STR_MANUFACTURER, STR_PRODUCT, STR_SERIAL, STR_TERMINAL
+#if APPLE1_ENABLE_ACIA
+       , STR_ACIA
+#endif
+};
+enum { ITF_CDC0 = 0, ITF_CDC0_DATA
+#if APPLE1_ENABLE_ACIA
+       , ITF_CDC1, ITF_CDC1_DATA
+#endif
+       , ITF_COUNT };
 
 #define USB_VID 0x2E8A
 #define USB_PID 0x10A1
-#define CONFIG_DESC_LEN (TUD_CONFIG_DESC_LEN + 2 * TUD_CDC_DESC_LEN)
+#define CONFIG_DESC_LEN (TUD_CONFIG_DESC_LEN + (1 + APPLE1_ENABLE_ACIA) * TUD_CDC_DESC_LEN)
 
 static const tusb_desc_device_t device_desc = {
     .bLength = sizeof(tusb_desc_device_t),
@@ -32,14 +42,22 @@ static const tusb_desc_device_t device_desc = {
 static const uint8_t config_desc[CONFIG_DESC_LEN] = {
     TUD_CONFIG_DESCRIPTOR(1, ITF_COUNT, 0, CONFIG_DESC_LEN, 0x80, 250),
     TUD_CDC_DESCRIPTOR(ITF_CDC0, STR_TERMINAL, 0x81, 8, 0x02, 0x82, 64),
+#if APPLE1_ENABLE_ACIA
     TUD_CDC_DESCRIPTOR(ITF_CDC1, STR_ACIA,     0x83, 8, 0x04, 0x84, 64),
+#endif
 };
 
 static const char *const strings[] = {
     [STR_MANUFACTURER] = "Apple-1 on Pico",
+#if APPLE1_ENABLE_ACIA
     [STR_PRODUCT] = "Apple-1 Dual Serial",
+#else
+    [STR_PRODUCT] = "Apple-1 Terminal",
+#endif
     [STR_TERMINAL] = "Apple-1 Terminal",
+#if APPLE1_ENABLE_ACIA
     [STR_ACIA] = "68B50 ACIA",
+#endif
 };
 static uint16_t string_desc[32];
 static char serial_string[PICO_UNIQUE_BOARD_ID_SIZE_BYTES * 2 + 1];
