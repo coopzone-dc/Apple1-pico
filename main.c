@@ -8,7 +8,8 @@
  *   $C100-$C1FF  Emulated cassette interface ROM (C100R), "tape" = file on SD card
  *   $C200-$C3FF  RAM
  *   $C400-$C4FF  68B50 ACIA I/O ($C400 control/status, $C401 data)
- *   $C500-$CFFF  RAM
+ *   $C500        Four-LED output latch (bits 0-3 drive GP2-GP5)
+ *   $C501-$CFFF  RAM
  *   $D000-$D0FF  6821 PIA (keyboard/display at $D010-$D013)
  *   $D100-$FEFF  RAM   (e.g. BASIC at $E000-$EFFF if flagged AUTO in <APPLE1_ROOT>/tape)
  *   $FF00-$FFFF  Woz Monitor ROM
@@ -45,6 +46,27 @@
 #define LED_FLASH_MS     120       /* on-board LED: flash length / gap            */
 #define LED_FLASHES_BOOT 2         /* flashes at power-up                         */
 #define LED_FLASHES_RESET 1        /* flashes on Ctrl-] reset                     */
+#define LED_LATCH_ADDR   0xC500u   /* LS373-style output latch                    */
+
+static const uint LED_LATCH_PINS[] = { 2, 3, 4, 5 };
+static uint8_t led_latch;
+
+static void led_latch_init(void)
+{
+    led_latch = 0;
+    for (unsigned i = 0; i < sizeof LED_LATCH_PINS / sizeof LED_LATCH_PINS[0]; ++i) {
+        uint pin = LED_LATCH_PINS[i];
+        gpio_init(pin);
+        gpio_put(pin, 0);
+        gpio_set_dir(pin, GPIO_OUT);
+    }
+}
+
+static void led_latch_write(uint8_t value)
+{
+    led_latch = value;
+    gpio_put_masked(0x3Cu, ((uint32_t)value & 0x0Fu) << 2);
+}
 
 /* ------------------------------------------------------------------------ */
 /* On-board LED (plain Pico / Pico 2; boards with the LED on the wireless   */
@@ -70,6 +92,7 @@ enum { K_RAM = 0, K_ROM, K_PIA, K_ACI
 #if APPLE1_ENABLE_ACIA
     , K_ACIA
 #endif
+    , K_LED_LATCH
 };
 
 static uint8_t  mem[65536];
@@ -86,6 +109,7 @@ static const region_t regions[] = {
 #if APPLE1_ENABLE_ACIA
     { 0xC4, 0xC4, K_ACIA },   /* $C400-$C4FF 68B50 ACIA                     */
 #endif
+    { 0xC5, 0xC5, K_LED_LATCH }, /* $C500 output latch; rest of page remains RAM */
     { 0xD0, 0xD0, K_PIA },    /* $D000-$D0FF keyboard/display PIA          */
     { 0xFF, 0xFF, K_ROM },    /* $FF00-$FFFF Woz Monitor                   */
 };
@@ -230,12 +254,19 @@ static void pia_write(uint16_t addr, uint8_t v)
 /* The ROM at $C100 reads a command line into $0200, then writes to the     */
 /* trap register; the SD-card "tape" operation runs here (aci.c).           */
 /* ------------------------------------------------------------------------ */
-static uint8_t aci_mem_read(uint16_t a)             { return mem[a]; }
-static void    aci_mem_write(uint16_t a, uint8_t v) { if (kind[a >> 8] == K_RAM) mem[a] = v; }
+static uint8_t aci_mem_read(uint16_t a)
+{
+    return a == LED_LATCH_ADDR ? led_latch : mem[a];
+}
+static void aci_mem_write(uint16_t a, uint8_t v)
+{
+    uint8_t k = kind[a >> 8];
+    if (k == K_RAM || (k == K_LED_LATCH && a != LED_LATCH_ADDR)) mem[a] = v;
+}
 static void    aci_autoload_mem_write(uint16_t a, uint8_t v)
 {
     uint8_t k = kind[a >> 8];
-    if (k == K_RAM || k == K_ROM) mem[a] = v;
+    if (k == K_RAM || k == K_ROM || (k == K_LED_LATCH && a != LED_LATCH_ADDR)) mem[a] = v;
 }
 static void    aci_put(char c)                      { dsp_putc((uint8_t)c); }
 
@@ -382,6 +413,7 @@ static uint8_t __not_in_flash_func(special_read)(uint16_t addr)
 #if APPLE1_ENABLE_ACIA
     if (k == K_ACIA) return acia_read(addr);
 #endif
+    if (k == K_LED_LATCH) return addr == LED_LATCH_ADDR ? led_latch : mem[addr];
     return aci_read(addr);
 }
 
@@ -392,6 +424,10 @@ static void __not_in_flash_func(special_write)(uint16_t addr, uint8_t v)
 #if APPLE1_ENABLE_ACIA
     else if (k == K_ACIA) acia_write(addr, v);
 #endif
+    else if (k == K_LED_LATCH) {
+        if (addr == LED_LATCH_ADDR) led_latch_write(v);
+        else mem[addr] = v;
+    }
     else aci_write(addr, v);
 }
 
@@ -428,6 +464,7 @@ int main(void)
     tusb_init();                         /* custom descriptors expose configured CDC ports */
     stdio_init_all();
     led_init();
+    led_latch_init();                    /* GP2-GP5 start low */
     led_flash(LED_FLASHES_BOOT);         /* power-up: sign of life even with no terminal */
     map_init();
 

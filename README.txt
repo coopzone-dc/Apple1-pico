@@ -27,6 +27,12 @@ Entry point reminder (display-only):
 The BASIC image is not supplied with the project. The folder name comes from the CMake
 option APPLE1_ROOT (default "apple1").
 
+Latched output LEDs:
+  Four LEDs on GP2-GP5 are controlled by the 8-bit latch at $C500. Bits 0-3 map
+  to GP2-GP5 (high = on). At the Woz Monitor prompt, enter "C500: 0F" to turn
+  all four on, "C500: 00" to turn them off, or examine C500 to read the last
+  written byte. $C501-$C5FF remains RAM.
+
 USB serial ports:
   The first serial port enumerated by the PC (USB CDC0, usually labelled
   "Apple-1 Terminal") is the Apple-1 console. Open it to see the startup banner

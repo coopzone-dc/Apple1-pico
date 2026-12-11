@@ -20,6 +20,7 @@ By default, the emulator exposes two virtual serial ports over the Pico's USB co
 | **SD Card** | `MOSI` | `GP19` (Pin 25) | SPI0 TX |
 | **Cassette** | Audio Out (`W`) | `GP0` (Pin 1) | 1000/2000 Hz FSK output (see [CASSETTE.md](CASSETTE.md)) |
 | **Cassette** | Audio In (`R`) | `GP26` / `ADC0` (Pin 31) | 1.65 V DC-biased audio input |
+| **Output LEDs** | Four latched outputs | `GP2`–`GP5` | `$C500` latch; bits 0–3 drive GP2–GP5, high = on |
 | **Status LED** | Activity Indicator | On-board LED (`GP25`) | Flashes on boot/reset and during physical cassette data reads/writes; lit during SD-card I/O |
 
 ### SD Card Directory Layout
@@ -46,7 +47,7 @@ AUTO
 FF00.FFFF
 ```
 
-The built-in ROM contents remain the defaults wherever an AUTO image does not write. This ROM-write permission applies only to boot autoloading; ordinary cassette `R` loads and emulated 6502 writes still ignore ROM destinations. PIA and ACI I/O pages remain protected from autoload writes; the ACIA I/O page is protected when `APPLE1_ENABLE_ACIA=ON`.
+The built-in ROM contents remain the defaults wherever an AUTO image does not write. This ROM-write permission applies only to boot autoloading; ordinary cassette `R` loads and emulated 6502 writes still ignore ROM destinations. PIA and ACI I/O pages remain protected from autoload writes; the ACIA I/O page is protected when `APPLE1_ENABLE_ACIA=ON`, and the `$C500` output latch is always protected.
 
 ## CMake Configuration Options
 
@@ -147,6 +148,9 @@ Upon boot or reset, the Woz Monitor displays a `\` prompt:
 | `ADDR R` | `E000R` | Execute 6502 code starting at `$E000` (launches BASIC) |
 | `C100R` | `C100R` | Enter the Apple Cassette Interface (`*` prompt; see `CASSETTE.md`) |
 
+### Latched Output LEDs (`$C500`)
+The 8-bit output latch updates the four physical LEDs whenever the 6502 writes `$C500`. Bit 0 controls GP2, bit 1 GP3, bit 2 GP4, and bit 3 GP5; a high bit turns its LED on. Enter `C500: 0F` in the Woz Monitor to turn all four on, `C500: 00` to turn them all off, or `C500: 05` to turn on GP2 and GP4. Examining `$C500` reads back the last written byte. `$C501–$C5FF` remains ordinary RAM.
+
 ### Setting Up & Running Apple-1 Integer BASIC (`$E000`)
 To load Integer BASIC automatically at boot:
 1. Copy the 4,096-byte binary image to `/apple1/tape/BASIC.DAT` on the SD card and create `/apple1/tape/BASIC.MAP` containing:
@@ -171,7 +175,8 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 | `$C100 – $C1FF` | `K_ROM` | 256 B | Emulated Apple Cassette Interface ROM (`aci_rom.h`); replaceable by an AUTO image at boot |
 | `$C200 – $C3FF` | `K_RAM` | 512 B | User RAM |
 | `$C400 – $C4FF` | `K_ACIA` (when enabled) / `K_RAM` (when disabled) | 256 B | Polled 68B50 ACIA; `$C400` status on read/control on write, `$C401` receive on read/transmit on write |
-| `$C500 – $CFFF` | `K_RAM` | 2.75 KB | Contiguous user RAM |
+| `$C500 – $C5FF` | `K_LED_LATCH` page | 256 B | `$C500` is the 8-bit output latch (bits 0–3 drive GP2–GP5); `$C501–$C5FF` remains RAM |
+| `$C600 – $CFFF` | `K_RAM` | 2.5 KB | Contiguous user RAM |
 | `$D000 – $D0FF` | `K_PIA` | 256 B | Motorola 6821 PIA (`$D010–$D013` keyboard & display I/O) |
 | `$D100 – $DFFF` | `K_RAM` | 3.75 KB | Contiguous user RAM |
 | `$E000 – $EFFF` | `K_RAM` | 4 KB | Read/write RAM (e.g., Integer BASIC autoloaded from `<APPLE1_ROOT>/tape`) |
@@ -186,7 +191,7 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 * **`map_init()`**
   Populates the 256-entry `kind[]` page lookup table from `regions[]`, zeroes all 64 KB of `mem[]`, fills `$C000–$C0FF` with `$FF`, and copies the embedded `aci_rom` (`$C100`) and `wozmon_rom` (`$FF00`) images into place.
 * **`bus_read(uint16_t addr)` / `bus_write(uint16_t addr, uint8_t v)`**
-  Fast-path memory accessors called by `cpu6502.h` on every 6502 bus cycle. Uses `kind[addr >> 8]` with `__builtin_expect` branch hints so standard RAM/ROM accesses execute in a single array lookup, while I/O pages (`K_PIA`, `K_ACI`, and `K_ACIA` when enabled) route to `special_read()` / `special_write()` (placed in SRAM via `__not_in_flash_func`).
+  Fast-path memory accessors called by `cpu6502.h` on every 6502 bus cycle. Uses `kind[addr >> 8]` with `__builtin_expect` branch hints so standard RAM/ROM accesses execute in a single array lookup, while I/O pages (`K_PIA`, `K_ACI`, `K_LED_LATCH`, and `K_ACIA` when enabled) route to `special_read()` / `special_write()` (placed in SRAM via `__not_in_flash_func`).
 
 ### 68B50 ACIA & Second USB Serial Port (`$C400–$C401`; when enabled)
 * USB CDC0 remains the Woz Monitor terminal; USB CDC1 is a separate host serial port for ACIA bytes. Connect to CDC1 to send input to the emulated 6502 or receive bytes written to the ACIA. Set `APPLE1_ENABLE_ACIA=OFF` at CMake configure time to omit this interface; `$C400–$C4FF` is RAM in that build.
