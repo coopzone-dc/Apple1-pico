@@ -4,7 +4,7 @@
 #include "pico/unique_id.h"
 
 #ifndef APPLE1_ENABLE_ACIA
-#define APPLE1_ENABLE_ACIA 1
+#define APPLE1_ENABLE_ACIA 0
 #endif
 
 enum { STR_LANG = 0, STR_MANUFACTURER, STR_PRODUCT, STR_SERIAL, STR_TERMINAL

@@ -28,9 +28,9 @@ if (NOT APPLE1_ROOT MATCHES "^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
     message(FATAL_ERROR "APPLE1_ROOT must be a plain folder name (no slashes), got: '${APPLE1_ROOT}'")
 endif()
 
-# The emulated 68B50 ACIA and its second USB CDC interface can be disabled
-# for builds that only need the Apple-1 terminal.
-option(APPLE1_ENABLE_ACIA "Build the 68B50 ACIA and second USB CDC interface" ON)
+# The emulated 68B50 ACIA and its second USB CDC interface are optional;
+# enable them with -DAPPLE1_ENABLE_ACIA=ON.
+option(APPLE1_ENABLE_ACIA "Build the 68B50 ACIA and second USB CDC interface" OFF)
 if (APPLE1_ENABLE_ACIA)
     set(APPLE1_ENABLE_ACIA_VALUE 1)
 else()
