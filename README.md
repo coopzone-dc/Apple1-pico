@@ -8,7 +8,7 @@ An Apple-1 computer emulator running on the **Raspberry Pi Pico (RP2040)** and *
 
 ## 1. Hardware Setup & Pinout
 
-By default, the emulator exposes two virtual serial ports over the Pico's USB connection. The **first enumerated PC serial port (CDC0)** is the Apple-1 console; the **second (CDC1)** is the emulated 68B50 ACIA at `$C400/$C401`. The ACIA and CDC1 can be disabled at build time with `-DAPPLE1_ENABLE_ACIA=OFF`; that build exposes only CDC0 and maps `$C400–$C4FF` as RAM. Open CDC0 first and leave it connected: the emulator waits for this console before printing the startup banner and running the 6502. SPI0 supports an optional microSD card module, and two GPIO pins provide physical cassette tape I/O.
+By default, the emulator exposes one virtual serial port over the Pico's USB connection: the **first enumerated PC serial port (CDC0)** is the Apple-1 console. Enable the optional 68B50 ACIA and its second port (CDC1) with `-DAPPLE1_ENABLE_ACIA=ON`; it maps to `$C400/$C401`. Open CDC0 first and leave it connected: the emulator waits for this console before printing the startup banner and running the 6502. SPI0 supports an optional microSD card module, and two GPIO pins provide physical cassette tape I/O.
 
 | Peripheral | Function | Raspberry Pi Pico Pin | Notes |
 | :--- | :--- | :--- | :--- |
@@ -56,7 +56,7 @@ CMake options can be supplied as `-DNAME=value` when configuring a build. These 
 | :--- | :--- | :--- |
 | `PICO_BOARD` | `pico` (Pico SDK default) | Selects the hardware board definition. Use `pico` for Raspberry Pi Pico (RP2040) or `pico2` for Raspberry Pi Pico 2 (RP2350). The board choice also selects the matching SDK platform. |
 | `APPLE1_ROOT` | `apple1` | Name of the top-level folder used for emulator files on the SD card. Use a plain folder name without slashes, for example `-DAPPLE1_ROOT=retroapple`. |
-| `APPLE1_ENABLE_ACIA` | `ON` | Build the emulated 68B50 ACIA at `$C400/$C401` and expose its second USB CDC port. Set to `OFF` for a single-port build; `$C400–$C4FF` is then RAM. |
+| `APPLE1_ENABLE_ACIA` | `OFF` | Build the emulated 68B50 ACIA at `$C400/$C401` and expose its second USB CDC port. Set to `ON` to enable it; `$C400–$C4FF` is RAM by default. |
 | `PICO_SDK_PATH` | From the `PICO_SDK_PATH` environment variable | Path to the Raspberry Pi Pico SDK checkout. Pass `-DPICO_SDK_PATH=/path/to/pico-sdk` to select it for a build. |
 | `FATFS_DIR` | `lib/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico` in this project | Path to the FatFs SD-card library. Change this only if the library is kept elsewhere. |
 | `PICO_USE_FASTEST_SUPPORTED_CLOCK` | `0` | With a Pico SDK version that supports it, set to `1` to select the fastest officially supported system clock for the selected platform. This is an SDK-selected clock, not a setting for an arbitrary overclock frequency. |
@@ -72,6 +72,9 @@ cmake -S . -B build-pico2 -DPICO_BOARD=pico2 -DAPPLE1_ROOT=retroapple
 
 # Single USB CDC port, without the emulated ACIA
 cmake -S . -B build-no-acia -DAPPLE1_ENABLE_ACIA=OFF
+
+# Enable the emulated ACIA and its second USB CDC port
+cmake -S . -B build-acia -DAPPLE1_ENABLE_ACIA=ON
 
 # Pico using the fastest clock supported by the installed Pico SDK
 cmake -S . -B build-fast -DPICO_BOARD=pico -DPICO_USE_FASTEST_SUPPORTED_CLOCK=1
@@ -170,7 +173,7 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 | `$C000 – $C0FF` | `K_ACI` | 256 B | Cassette I/O space (`$C0F0` = `ACI_TRAP_ADDR` firmware hook) |
 | `$C100 – $C1FF` | `K_ROM` | 256 B | Emulated Apple Cassette Interface ROM (`aci_rom.h`); replaceable by an AUTO image at boot |
 | `$C200 – $C3FF` | `K_RAM` | 512 B | User RAM |
-| `$C400 – $C4FF` | `K_ACIA` (when enabled) / `K_RAM` (when disabled) | 256 B | Polled 68B50 ACIA; `$C400` status on read/control on write, `$C401` receive on read/transmit on write |
+| `$C400 – $C4FF` | `K_RAM` (default) / `K_ACIA` (when enabled) | 256 B | RAM by default; optional polled 68B50 ACIA uses `$C400` status/control and `$C401` receive/transmit |
 | `$C500 – $CFFF` | `K_RAM` | 2.75 KB | Contiguous user RAM |
 | `$D000 – $D0FF` | `K_PIA` | 256 B | Motorola 6821 PIA (`$D010–$D013` keyboard & display I/O) |
 | `$D100 – $DFFF` | `K_RAM` | 3.75 KB | Contiguous user RAM |
@@ -189,7 +192,7 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
   Fast-path memory accessors called by `cpu6502.h` on every 6502 bus cycle. Uses `kind[addr >> 8]` with `__builtin_expect` branch hints so standard RAM/ROM accesses execute in a single array lookup, while I/O pages (`K_PIA`, `K_ACI`, and `K_ACIA` when enabled) route to `special_read()` / `special_write()` (placed in SRAM via `__not_in_flash_func`).
 
 ### 68B50 ACIA & Second USB Serial Port (`$C400–$C401`; when enabled)
-* USB CDC0 remains the Woz Monitor terminal; USB CDC1 is a separate host serial port for ACIA bytes. Connect to CDC1 to send input to the emulated 6502 or receive bytes written to the ACIA. Set `APPLE1_ENABLE_ACIA=OFF` at CMake configure time to omit this interface; `$C400–$C4FF` is RAM in that build.
+* USB CDC0 remains the Woz Monitor terminal; USB CDC1 is a separate host serial port for ACIA bytes. Connect to CDC1 to send input to the emulated 6502 or receive bytes written to the ACIA. Set `APPLE1_ENABLE_ACIA=ON` at CMake configure time to enable this interface; it is off by default, leaving `$C400–$C4FF` as RAM.
 * The simulated ACIA clock is **19.2 kHz**, so the 68B50 divide-by-1, divide-by-16, and divide-by-64 selections produce 19,200, 1,200, and 300 baud. This caps the simulated rate at 19,200; one fixed clock cannot produce every standard baud rate from those three divisor choices. The ACIA clocks queued output at the selected rate; USB CDC carries bytes without UART wire-level framing. Polling is supported; IRQ behavior is not wired yet.
 * `acia_service()` moves CDC1 input into the ACIA receive register and drains queued transmit data. Additional input remains queued by TinyUSB until the 6502 reads the ACIA data register; parity, framing, and overrun error conditions are not currently modeled.
 

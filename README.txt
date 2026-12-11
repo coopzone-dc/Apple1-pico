@@ -31,8 +31,8 @@ USB serial ports:
   The first serial port enumerated by the PC (USB CDC0, usually labelled
   "Apple-1 Terminal") is the Apple-1 console. Open it to see the startup banner
   and Woz Monitor prompt; leave it connected while the emulator runs.
-  By default, the second port (USB CDC1, usually labelled "68B50 ACIA") is the
-  emulated ACIA at $C400/$C401. The 6502 program controls this port; it is not
-  an automatic bridge to the Apple-1 console. Configure with
-  -DAPPLE1_ENABLE_ACIA=OFF to omit the ACIA and second USB port; $C400-$C4FF
-  is then RAM. See README.md for the ACIA register map and two-port test.
+  By default, only USB CDC0 is exposed as the Apple-1 console. Enable the
+  optional emulated ACIA at $C400/$C401 and its CDC1 port with
+  -DAPPLE1_ENABLE_ACIA=ON. The 6502 controls CDC1; it is not an automatic
+  bridge to the console. $C400-$C4FF is RAM when ACIA is disabled. See
+  README.md for the ACIA register map and two-port test.

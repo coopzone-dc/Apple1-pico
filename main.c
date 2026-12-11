@@ -7,7 +7,7 @@
  *   $C000-$C0FF  Cassette interface I/O - RESERVED. $C0F0 = emulator trap register
  *   $C100-$C1FF  Emulated cassette interface ROM (C100R), "tape" = file on SD card
  *   $C200-$C3FF  RAM
- *   $C400-$C4FF  68B50 ACIA I/O ($C400 control/status, $C401 data)
+ *   $C400-$C4FF  RAM, or 68B50 ACIA I/O when APPLE1_ENABLE_ACIA=1
  *   $C500-$CFFF  RAM
  *   $D000-$D0FF  6821 PIA (keyboard/display at $D010-$D013)
  *   $D100-$FEFF  RAM   (e.g. BASIC at $E000-$EFFF if flagged AUTO in <APPLE1_ROOT>/tape)
@@ -28,7 +28,7 @@
 #include "aci.h"          /* SD-card "tape" command executor              */
 
 #ifndef APPLE1_ENABLE_ACIA
-#define APPLE1_ENABLE_ACIA 1
+#define APPLE1_ENABLE_ACIA 0
 #endif
 
 #define APP_VERSION "v2.0"
