@@ -151,6 +151,8 @@ Upon boot or reset, the Woz Monitor displays a `\` prompt:
 ### Latched Output LEDs (`$C500`)
 The 8-bit output latch updates the four physical LEDs whenever the 6502 writes `$C500`. Bit 0 controls GP2, bit 1 GP3, bit 2 GP4, and bit 3 GP5; a high bit turns its LED on. Enter `C500: 0F` in the Woz Monitor to turn all four on, `C500: 00` to turn them all off, or `C500: 05` to turn on GP2 and GP4. Examining `$C500` reads back the last written byte. `$C501–$C5FF` remains ordinary RAM.
 
+For a running example, paste the Woz Monitor lines from [`asm/led_counter.hex`](asm/led_counter.hex) at the CDC0 prompt and enter `0300R`. The program counts from 0 to 15, displays each value on the LEDs for about one second, then repeats. Its commented assembly source is [`asm/led_counter.asm`](asm/led_counter.asm). Press `Ctrl-]` to reset and stop it.
+
 ### Setting Up & Running Apple-1 Integer BASIC (`$E000`)
 To load Integer BASIC automatically at boot:
 1. Copy the 4,096-byte binary image to `/apple1/tape/BASIC.DAT` on the SD card and create `/apple1/tape/BASIC.MAP` containing:
