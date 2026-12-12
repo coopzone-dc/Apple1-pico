@@ -8,7 +8,7 @@ An Apple-1 computer emulator running on the **Raspberry Pi Pico (RP2040)** and *
 
 ## 1. Hardware Setup & Pinout
 
-By default, the emulator exposes one virtual serial port over the Pico's USB connection: the **first enumerated PC serial port (CDC0)** is the Apple-1 console. Enable the optional 68B50 ACIA and its second port (CDC1) with `-DAPPLE1_ENABLE_ACIA=ON`; it maps to `$C400/$C401`. Open CDC0 first and leave it connected: the emulator waits for this console before printing the startup banner and running the 6502. SPI0 supports an optional microSD card module, and two GPIO pins provide physical cassette tape I/O.
+By default, ACIA emulation is off and the Pico exposes one virtual serial port: the **first enumerated PC serial port (CDC0)** is the Apple-1 console. To build the emulated 68B50 ACIA and expose its second port (CDC1), set `-DAPPLE1_ENABLE_ACIA=ON`; the ACIA maps to `$C400/$C401`. Open CDC0 first and leave it connected: the emulator waits for this console before printing the startup banner and running the 6502. SPI0 supports an optional microSD card module, and two GPIO pins provide physical cassette tape I/O.
 
 | Peripheral | Function | Raspberry Pi Pico Pin | Notes |
 | :--- | :--- | :--- | :--- |
