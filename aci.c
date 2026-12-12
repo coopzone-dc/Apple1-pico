@@ -35,7 +35,7 @@
 #define TAPE_IN_ADC_CHAN    0
 #define TAPE_ADC_HYSTERESIS 45    /* Noise margin (~36 mV) around calibrated DC midpoint */
 #define TAPE_TIMEOUT_US     30000000ULL /* 30 s after RETURN for the leader tone to appear */
-#define TAPE_SYNC_TIMEOUT_US 15000000ULL /* once the leader is locked, up to 15 s more for the sync pulse
+#define TAPE_SYNC_TIMEOUT_US 30000000ULL /* once the leader is locked, up to 30 s more for the sync pulse
                                             (the leader lasts 10 s, and we may lock on early in it) */
 
 typedef struct { uint16_t start, end; } range_t;
