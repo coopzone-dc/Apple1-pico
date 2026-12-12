@@ -122,11 +122,11 @@ Physical cassette range transfers (`W` or `R` without a filename) return to the 
 * **`tape_wait_rising_edge(...)`**
   Polls the 12-bit ADC with hysteresis (`±45` counts / ~36 mV, `TAPE_ADC_HYSTERESIS`) and measures full rising-edge-to-rising-edge periods in microseconds, eliminating sensitivity to asymmetric tape clipping.
 * **`tape_audio_read(const aci_host_t *h, const range_t *rg, unsigned nr)`**
-  Waits up to 30 seconds (from `RETURN`) for the 1000 Hz leader: 100 consecutive half-cycles each between `375` and `750 µs` (about 50 cycles, 50 ms). The deadline is then restarted and the routine waits up to 15 more seconds for the sync pulse (a half-cycle shorter than `375 µs`) and aligns to the next rising edge. It then decodes each rising-edge-to-rising-edge cycle with a `750 µs` threshold (`> 750 µs` = `1`, `<= 750 µs` = `0`) and writes each byte to RAM via `h->write()`. Because the deadline restarts once the leader locks, the tape can be started anywhere in the 30 seconds after `RETURN`.
+  Waits up to 30 seconds (from `RETURN`) for the 1000 Hz leader: 100 consecutive half-cycles each between `375` and `750 µs` (about 50 cycles, 50 ms). The deadline is then restarted and the routine waits up to 30 more seconds for the sync pulse (a half-cycle shorter than `375 µs`) and aligns to the next rising edge. It then decodes each rising-edge-to-rising-edge cycle with a `750 µs` threshold (`> 750 µs` = `1`, `<= 750 µs` = `0`) and writes each byte to RAM via `h->write()`. Because the deadline restarts once the leader locks, the tape can be started anywhere in the 30 seconds after `RETURN`.
 
 ### Error Codes
 
 | Error Message | Cause | Fix |
 | :--- | :--- | :--- |
-| `ERR TIMEOUT` | No 1000 Hz leader tone detected within 30 seconds of `RETURN`, or no sync pulse within 15 seconds after the leader locked | Increase playback volume slightly, check the tape is playing, or press Play before `RETURN` |
+| `ERR TIMEOUT` | No 1000 Hz leader tone detected within 30 seconds of `RETURN`, or no sync pulse within 30 seconds after the leader locked | Increase playback volume slightly, check the tape is playing, or press Play before `RETURN` |
 | `ERR TAPE ERR` | Audio signal lost mid-transfer (> 2 s gap between cycles) | Ensure tape did not end early and volume is steady |
