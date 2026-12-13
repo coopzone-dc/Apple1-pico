@@ -201,36 +201,40 @@ static inline void tape_midpoint_track(tape_midpoint_t *midpoint, uint16_t sampl
     midpoint->q16 += error / 65536;
 }
 
-/* Wait for a rising edge (LOW -> HIGH) on the biased ADC input; returns elapsed us, or 0 on timeout. */
-static uint32_t tape_wait_rising_edge(bool *state, tape_midpoint_t *midpoint,
-                                      uint64_t deadline_us)
+/* Measure a cycle between matching-polarity edges, using the fixed data-phase
+ * midpoint. This keeps bit timing independent of the input signal polarity. */
+static uint32_t tape_wait_cycle_edge(bool *state, bool edge_level,
+                                     uint16_t midpoint, uint64_t deadline_us)
 {
     uint64_t t0 = time_us_64();
+    uint16_t low_thresh = (midpoint > TAPE_ADC_HYSTERESIS)
+                        ? (midpoint - TAPE_ADC_HYSTERESIS) : 0;
+    uint16_t high_thresh = midpoint + TAPE_ADC_HYSTERESIS;
 
-    /* If currently HIGH, wait for waveform to go LOW first */
-    while (*state) {
-        if (time_us_64() >= deadline_us) return 0;
-        uint16_t sample = adc_read();
-        uint16_t mid = tape_midpoint_value(midpoint);
-        uint16_t low_thresh = (mid > TAPE_ADC_HYSTERESIS) ? (mid - TAPE_ADC_HYSTERESIS) : 0;
-        if (sample < low_thresh) {
-            *state = false;
+    if (edge_level) {
+        while (*state) {
+            if (time_us_64() >= deadline_us) return 0;
+            if (adc_read() < low_thresh) *state = false;
         }
-        tape_midpoint_track(midpoint, sample);
-    }
-
-    /* Now LOW: wait for waveform to cross above high_thresh (rising edge) */
-    while (!*state) {
-        if (time_us_64() >= deadline_us) return 0;
-        uint16_t sample = adc_read();
-        uint16_t mid = tape_midpoint_value(midpoint);
-        uint16_t high_thresh = mid + TAPE_ADC_HYSTERESIS;
-        if (sample > high_thresh) {
-            *state = true;
-            tape_midpoint_track(midpoint, sample);
-            return (uint32_t)(time_us_64() - t0);
+        while (!*state) {
+            if (time_us_64() >= deadline_us) return 0;
+            if (adc_read() > high_thresh) {
+                *state = true;
+                return (uint32_t)(time_us_64() - t0);
+            }
         }
-        tape_midpoint_track(midpoint, sample);
+    } else {
+        while (!*state) {
+            if (time_us_64() >= deadline_us) return 0;
+            if (adc_read() > high_thresh) *state = true;
+        }
+        while (*state) {
+            if (time_us_64() >= deadline_us) return 0;
+            if (adc_read() < low_thresh) {
+                *state = false;
+                return (uint32_t)(time_us_64() - t0);
+            }
+        }
     }
     return 0;
 }
@@ -303,6 +307,7 @@ static const char *tape_audio_read(const aci_host_t *h, const range_t *rg, unsig
      * can still be several seconds away: restart the deadline instead of reusing the one that
      * was meant for the leader to appear. */
     deadline = time_us_64() + TAPE_SYNC_TIMEOUT_US;
+    bool data_edge_level = false;
 
     /* 2. Detect the sync signature: a short (~250 us) half-cycle followed by
      * the normal ~500 us half-cycle. Requiring both halves rejects isolated
@@ -311,25 +316,30 @@ static const char *tape_audio_read(const aci_host_t *h, const range_t *rg, unsig
     for (;;) {
         uint32_t dt = tape_wait_half_cycle(&state, &midpoint, deadline);
         if (dt == 0) return "TIMEOUT";
+        /* Cassette playback circuitry may invert the waveform. Accept either
+         * edge polarity, but validate the full short/long sync pair. */
         if (dt > TAPE_SYNC_MIN_HALF_US && dt < TAPE_SYNC_MAX_HALF_US) {
-            /* A real sync pulse's following low half-cycle ends at the rising
-             * edge that also starts Bit 7 of the first data byte. */
             uint32_t tail_dt = tape_wait_half_cycle(&state, &midpoint, deadline);
             if (tail_dt == 0) return "TIMEOUT";
             if (tail_dt > TAPE_SYNC_TAIL_MIN_US && tail_dt < TAPE_SYNC_TAIL_MAX_US) {
+                data_edge_level = state;
                 break;
             }
         }
     }
 
-    /* 3. Read all ranges back-to-back, MSB first, using full rising-to-rising cycles */
+    /* 3. Read all ranges back-to-back, MSB first, using matching-polarity cycles. */
+    /* Lock the midpoint at sync. Tracking during the data stream would make
+     * a duty-cycle-biased run of 1s or 0s pull the threshold toward the signal. */
+    uint16_t data_midpoint = tape_midpoint_value(&midpoint);
     uint32_t byte_count = 0;
     for (unsigned i = 0; i < nr; i++) {
         for (uint32_t addr = rg[i].start; addr <= rg[i].end; addr++) {
             uint8_t byte = 0;
             deadline = time_us_64() + 2000000ULL;
             for (int bit = 7; bit >= 0; bit--) {
-                uint32_t period = tape_wait_rising_edge(&state, &midpoint, deadline);
+                uint32_t period = tape_wait_cycle_edge(&state, data_edge_level,
+                                                       data_midpoint, deadline);
                 if (period == 0) return "TAPE ERR";
                 /* 1000 Hz ('1') = ~1000 us, 2000 Hz ('0') = ~500 us; threshold at 750 us */
                 if (period > 750) {
