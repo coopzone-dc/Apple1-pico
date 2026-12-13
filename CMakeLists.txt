@@ -37,10 +37,19 @@ else()
     set(APPLE1_ENABLE_ACIA_VALUE 0)
 endif()
 
+# The four-LED output latch at $C500 is optional and disabled by default.
+option(APPLE1_ENABLE_LED_LATCH "Build the four-LED output latch at $C500" OFF)
+if (APPLE1_ENABLE_LED_LATCH)
+    set(APPLE1_ENABLE_LED_LATCH_VALUE 1)
+else()
+    set(APPLE1_ENABLE_LED_LATCH_VALUE 0)
+endif()
+
 add_executable(apple1 main.c aci.c hw_config.c usb_descriptors.c)
 target_compile_definitions(apple1 PRIVATE
     APPLE1_ROOT="${APPLE1_ROOT}"
-    APPLE1_ENABLE_ACIA=${APPLE1_ENABLE_ACIA_VALUE})
+    APPLE1_ENABLE_ACIA=${APPLE1_ENABLE_ACIA_VALUE}
+    APPLE1_ENABLE_LED_LATCH=${APPLE1_ENABLE_LED_LATCH_VALUE})
 target_include_directories(apple1 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(apple1 PRIVATE -O2 -Wall)
 target_compile_definitions(apple1 PRIVATE CFG_TUSB_OS=OPT_OS_PICO
