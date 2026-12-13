@@ -118,11 +118,11 @@ Physical cassette range transfers (`W` or `R` without a filename) return to the 
 * **`tape_audio_write(const aci_host_t *h, const range_t *rg, unsigned nr)`**
   Initializes `GP0` as a digital output, emits the 10-second 1000 Hz leader and `750 µs` sync bit, streams all specified memory ranges MSB-first via `h->read()`, and appends a trailing stop cycle.
 * **`tape_calibrate_midpoint(void)`**
-  Samples `GP26` (`ADC0`) 400 times, 50 µs apart (~20 ms), at the start of a read operation to determine the exact resting DC bias voltage, compensating for resistor tolerances.
-* **`tape_wait_rising_edge(...)`**
-  Polls the 12-bit ADC with hysteresis (`±45` counts / ~36 mV, `TAPE_ADC_HYSTERESIS`) and measures full rising-edge-to-rising-edge periods in microseconds, eliminating sensitivity to asymmetric tape clipping.
+  Samples `GP26` (`ADC0`) 400 times, 50 µs apart (~20 ms) and averages them to estimate the input midpoint. A slow tracker follows midpoint drift through leader and sync detection; the midpoint is held steady while decoding data.
+* **`tape_wait_cycle_edge(...)`**
+  Polls the 12-bit ADC with hysteresis (`±25` counts / ~20 mV, `TAPE_ADC_HYSTERESIS`) and measures periods between matching-polarity edges. It uses the edge polarity at sync, so inverted cassette playback signals decode with the same bit timing.
 * **`tape_audio_read(const aci_host_t *h, const range_t *rg, unsigned nr)`**
-  Waits up to 30 seconds (from `RETURN`) for the 1000 Hz leader: 100 consecutive half-cycles each between `375` and `750 µs` (about 50 cycles, 50 ms). The deadline is then restarted and the routine waits up to 30 more seconds for the sync pulse (a half-cycle shorter than `375 µs`) and aligns to the next rising edge. It then decodes each rising-edge-to-rising-edge cycle with a `750 µs` threshold (`> 750 µs` = `1`, `<= 750 µs` = `0`) and writes each byte to RAM via `h->write()`. Because the deadline restarts once the leader locks, the tape can be started anywhere in the 30 seconds after `RETURN`.
+  Waits up to 30 seconds (from `RETURN`) for the 1000 Hz leader: 100 consecutive half-cycles each between `375` and `750 µs` (about 50 cycles, 50 ms). After initial lock it ignores sync candidates for a 7.5-second guard, then looks for a short half-cycle (`150–350 µs`) followed by a longer half-cycle (`400–600 µs`), accepting either signal polarity. It decodes matching-polarity cycles with a `750 µs` threshold (`> 750 µs` = `1`, `<= 750 µs` = `0`) and writes bytes to RAM via `h->write()`.
 
 ### Error Codes
 
