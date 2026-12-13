@@ -33,12 +33,20 @@
 #define TAPE_OUT_PIN        0     /* GP0  -> via 1uF-10uF cap + divider to MIC/Line-In */
 #define TAPE_IN_PIN         26    /* GP26 (ADC0) -> biased at 1.65V, cap-coupled to EAR */
 #define TAPE_IN_ADC_CHAN    0
-#define TAPE_ADC_HYSTERESIS 45    /* Noise margin (~36 mV) around calibrated DC midpoint */
+#define TAPE_ADC_HYSTERESIS 25    /* ~20 mV noise margin; capture the weak low excursion at tape end */
+#define TAPE_ADC_SETTLE_US  1000  /* Allow GP26's biased input and ADC mux to settle */
+#define TAPE_ADC_PRIME_READS 16  /* Discard initial conversions after ADC setup */
+#define TAPE_LEADER_GUARD_US  7500000ULL /* Ignore early sync-like glitches for 7.5 s after leader lock */
+#define TAPE_SYNC_MIN_HALF_US 150u
+#define TAPE_SYNC_MAX_HALF_US 350u
+#define TAPE_SYNC_TAIL_MIN_US 400u
+#define TAPE_SYNC_TAIL_MAX_US 600u
 #define TAPE_TIMEOUT_US     30000000ULL /* 30 s after RETURN for the leader tone to appear */
 #define TAPE_SYNC_TIMEOUT_US 30000000ULL /* once the leader is locked, up to 30 s more for the sync pulse
                                             (the leader lasts 10 s, and we may lock on early in it) */
 
 typedef struct { uint16_t start, end; } range_t;
+typedef struct { int32_t q16; } tape_midpoint_t;
 
 /* Static, not on the stack: FatFs objects are large and the Pico stack is small. */
 static FATFS   fs;
@@ -165,69 +173,89 @@ static const char *tape_audio_write(const aci_host_t *h, const range_t *rg, unsi
 /* Measure the resting DC midpoint on GP26 over ~20 ms (covers 20 cycles of 1 kHz if tone is playing) */
 static uint16_t tape_calibrate_midpoint(void)
 {
-    uint32_t min_v = 4095;
-    uint32_t max_v = 0;
     uint32_t sum   = 0;
     const unsigned samples = 400;
 
     for (unsigned i = 0; i < samples; i++) {
         uint16_t s = adc_read();
-        if (s < min_v) min_v = s;
-        if (s > max_v) max_v = s;
         sum += s;
         sleep_us(50);
     }
 
-    /* If an active audio waveform is already present (> 150 ADC counts peak-to-peak),
-     * use the exact midpoint between peak max and peak min; otherwise use the resting average. */
-    if ((max_v - min_v) > 150) {
-        return (uint16_t)((min_v + max_v) / 2);
-    }
+    /* Use the mean for both active and idle input. The min/max midpoint is
+     * sensitive to asymmetric waveforms and occasional startup excursions;
+     * averaging across 400 samples (~20 ms) tracks the biased signal midpoint. */
     return (uint16_t)(sum / samples);
 }
 
+static inline uint16_t tape_midpoint_value(const tape_midpoint_t *midpoint)
+{
+    return (uint16_t)(midpoint->q16 >> 16);
+}
+
+static inline void tape_midpoint_track(tape_midpoint_t *midpoint, uint16_t sample)
+{
+    /* 1/65536 IIR update per ADC sample (~130 ms time constant at full ADC
+     * polling rate): follow slow DC drift without following the audio cycles. */
+    int32_t error = ((int32_t)sample << 16) - midpoint->q16;
+    midpoint->q16 += error / 65536;
+}
+
 /* Wait for a rising edge (LOW -> HIGH) on the biased ADC input; returns elapsed us, or 0 on timeout. */
-static uint32_t tape_wait_rising_edge(bool *state, uint16_t midpoint, uint64_t deadline_us)
+static uint32_t tape_wait_rising_edge(bool *state, tape_midpoint_t *midpoint,
+                                      uint64_t deadline_us)
 {
     uint64_t t0 = time_us_64();
-    uint16_t low_thresh  = (midpoint > TAPE_ADC_HYSTERESIS) ? (midpoint - TAPE_ADC_HYSTERESIS) : 0;
-    uint16_t high_thresh = midpoint + TAPE_ADC_HYSTERESIS;
 
     /* If currently HIGH, wait for waveform to go LOW first */
     while (*state) {
         if (time_us_64() >= deadline_us) return 0;
-        if (adc_read() < low_thresh) {
+        uint16_t sample = adc_read();
+        uint16_t mid = tape_midpoint_value(midpoint);
+        uint16_t low_thresh = (mid > TAPE_ADC_HYSTERESIS) ? (mid - TAPE_ADC_HYSTERESIS) : 0;
+        if (sample < low_thresh) {
             *state = false;
         }
+        tape_midpoint_track(midpoint, sample);
     }
 
     /* Now LOW: wait for waveform to cross above high_thresh (rising edge) */
     while (!*state) {
         if (time_us_64() >= deadline_us) return 0;
-        if (adc_read() > high_thresh) {
+        uint16_t sample = adc_read();
+        uint16_t mid = tape_midpoint_value(midpoint);
+        uint16_t high_thresh = mid + TAPE_ADC_HYSTERESIS;
+        if (sample > high_thresh) {
             *state = true;
+            tape_midpoint_track(midpoint, sample);
             return (uint32_t)(time_us_64() - t0);
         }
+        tape_midpoint_track(midpoint, sample);
     }
     return 0;
 }
 
 /* Measure a single half-cycle (next zero-crossing in either direction); returns elapsed us, or 0 on timeout. */
-static uint32_t tape_wait_half_cycle(bool *state, uint16_t midpoint, uint64_t deadline_us)
+static uint32_t tape_wait_half_cycle(bool *state, tape_midpoint_t *midpoint,
+                                     uint64_t deadline_us)
 {
     uint64_t t0 = time_us_64();
-    uint16_t low_thresh  = (midpoint > TAPE_ADC_HYSTERESIS) ? (midpoint - TAPE_ADC_HYSTERESIS) : 0;
-    uint16_t high_thresh = midpoint + TAPE_ADC_HYSTERESIS;
 
     while (time_us_64() < deadline_us) {
         uint16_t sample = adc_read();
+        uint16_t mid = tape_midpoint_value(midpoint);
+        uint16_t low_thresh  = (mid > TAPE_ADC_HYSTERESIS) ? (mid - TAPE_ADC_HYSTERESIS) : 0;
+        uint16_t high_thresh = mid + TAPE_ADC_HYSTERESIS;
         if (*state && sample < low_thresh) {
             *state = false;
+            tape_midpoint_track(midpoint, sample);
             return (uint32_t)(time_us_64() - t0);
         } else if (!*state && sample > high_thresh) {
             *state = true;
+            tape_midpoint_track(midpoint, sample);
             return (uint32_t)(time_us_64() - t0);
         }
+        tape_midpoint_track(midpoint, sample);
     }
     return 0;
 }
@@ -238,14 +266,23 @@ static const char *tape_audio_read(const aci_host_t *h, const range_t *rg, unsig
     adc_gpio_init(TAPE_IN_PIN);
     adc_select_input(TAPE_IN_ADC_CHAN);
 
-    uint16_t midpoint = tape_calibrate_midpoint();
+    /* The first ADC conversions after cold start or channel setup can reflect
+     * the ADC mux/input settling rather than the tape waveform.  Let the
+     * externally biased GP26 input settle, then discard several conversions
+     * before using samples to estimate the midpoint. */
+    sleep_us(TAPE_ADC_SETTLE_US);
+    for (unsigned i = 0; i < TAPE_ADC_PRIME_READS; i++) {
+        (void)adc_read();
+    }
+
+    tape_midpoint_t midpoint = { .q16 = (int32_t)tape_calibrate_midpoint() << 16 };
     uint64_t deadline = time_us_64() + TAPE_TIMEOUT_US;
-    bool state = (adc_read() > midpoint);
+    bool state = (adc_read() > tape_midpoint_value(&midpoint));
 
     /* 1. Lock onto the 1000 Hz leader tone (~100 consecutive half-cycles around 500 us) */
     unsigned leader_half_cycles = 0;
     while (leader_half_cycles < 100) {
-        uint32_t dt = tape_wait_half_cycle(&state, midpoint, deadline);
+        uint32_t dt = tape_wait_half_cycle(&state, &midpoint, deadline);
         if (dt == 0) return "TIMEOUT";
         if (dt > 375 && dt < 750) {
             leader_half_cycles++;
@@ -253,22 +290,35 @@ static const char *tape_audio_read(const aci_host_t *h, const range_t *rg, unsig
             leader_half_cycles = 0;
         }
     }
+    /* Ignore sync-like glitches for a fixed guard interval after initial
+     * leader lock. Keep tracking edges, but don't restart the guard for an
+     * occasional malformed half-cycle in the first signal after cold start. */
+    uint64_t sync_guard_deadline = time_us_64() + TAPE_LEADER_GUARD_US;
+    while (time_us_64() < sync_guard_deadline) {
+        uint32_t dt = tape_wait_half_cycle(&state, &midpoint, deadline);
+        if (dt == 0) return "TIMEOUT";
+    }
 
     /* The leader runs ~10 s and we may have locked on almost at its start, so the sync pulse
      * can still be several seconds away: restart the deadline instead of reusing the one that
      * was meant for the leader to appear. */
     deadline = time_us_64() + TAPE_SYNC_TIMEOUT_US;
 
-    /* 2. Detect the 250 us sync pulse (first half-cycle < 375 us after the 1000 Hz leader) */
+    /* 2. Detect the sync signature: a short (~250 us) half-cycle followed by
+     * the normal ~500 us half-cycle. Requiring both halves rejects isolated
+     * glitches during the long leader, which otherwise make the remaining
+     * 1000 Hz leader decode as a run of $FF data bytes. */
     for (;;) {
-        uint32_t dt = tape_wait_half_cycle(&state, midpoint, deadline);
+        uint32_t dt = tape_wait_half_cycle(&state, &midpoint, deadline);
         if (dt == 0) return "TIMEOUT";
-        if (dt < 375) {
-            /* We just saw the falling edge at the end of the 250 us HIGH sync pulse.
-             * Wait for the next rising edge (end of the 500 us LOW sync half-cycle)
-             * to align cleanly to the start of Bit 7 of the first data byte. */
-            if (tape_wait_rising_edge(&state, midpoint, deadline) == 0) return "TIMEOUT";
-            break;
+        if (dt > TAPE_SYNC_MIN_HALF_US && dt < TAPE_SYNC_MAX_HALF_US) {
+            /* A real sync pulse's following low half-cycle ends at the rising
+             * edge that also starts Bit 7 of the first data byte. */
+            uint32_t tail_dt = tape_wait_half_cycle(&state, &midpoint, deadline);
+            if (tail_dt == 0) return "TIMEOUT";
+            if (tail_dt > TAPE_SYNC_TAIL_MIN_US && tail_dt < TAPE_SYNC_TAIL_MAX_US) {
+                break;
+            }
         }
     }
 
@@ -279,7 +329,7 @@ static const char *tape_audio_read(const aci_host_t *h, const range_t *rg, unsig
             uint8_t byte = 0;
             deadline = time_us_64() + 2000000ULL;
             for (int bit = 7; bit >= 0; bit--) {
-                uint32_t period = tape_wait_rising_edge(&state, midpoint, deadline);
+                uint32_t period = tape_wait_rising_edge(&state, &midpoint, deadline);
                 if (period == 0) return "TAPE ERR";
                 /* 1000 Hz ('1') = ~1000 us, 2000 Hz ('0') = ~500 us; threshold at 750 us */
                 if (period > 750) {

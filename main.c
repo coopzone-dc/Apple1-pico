@@ -32,7 +32,7 @@
 #define APPLE1_ENABLE_ACIA 0
 #endif
 
-#define APP_VERSION "v2.1"
+#define APP_VERSION "v2.3"
 
 /* ------------------------------------------------------------------------ */
 /* Configuration                                                            */
