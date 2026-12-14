@@ -156,7 +156,7 @@ Upon boot or reset, the Woz Monitor displays a `\` prompt:
 | `C100R` | `C100R` | Enter the Apple Cassette Interface (`*` prompt; see `CASSETTE.md`) |
 
 ### Latched Output LEDs (`$C500`; when enabled)
-Set `APPLE1_ENABLE_LED_LATCH=ON` to enable the 8-bit output latch. It updates the four physical LEDs whenever the 6502 writes `$C500`. Bit 0 controls GP2, bit 1 GP3, bit 2 GP4, and bit 3 GP5; a high bit turns its LED on. Enter `C500: 0F` in the Woz Monitor to turn all four on, `C500: 00` to turn them all off, or `C500: 05` to turn on GP2 and GP4. Examining `$C500` reads back the last written byte. `$C501–$C5FF` remains ordinary RAM. The option is off by default, leaving the full `$C500–$C5FF` page as RAM.
+Set `APPLE1_ENABLE_LED_LATCH=ON` to enable the 8-bit output latch. It updates the four physical LEDs whenever the 6502 writes `$C500`, in BASIC it would be POKE -15104. Bit 0 controls GP2, bit 1 GP3, bit 2 GP4, and bit 3 GP5; a high bit turns its LED on. Enter `C500: 0F` in the Woz Monitor to turn all four on, `C500: 00` to turn them all off, or `C500: 05` to turn on GP2 and GP4. Examining `$C500` reads back the last written byte. `$C501–$C5FF` remains ordinary RAM. The option is off by default, leaving the full `$C500–$C5FF` page as RAM.
 
 For a running example, paste the Woz Monitor lines from [`asm/led_counter.hex`](asm/led_counter.hex) at the CDC0 prompt and enter `0300R`. The program counts from 0 to 15, displays each value on the LEDs for about one second, then repeats. Its commented assembly source is [`asm/led_counter.asm`](asm/led_counter.asm). Press `Ctrl-]` to reset and stop it.
 
