@@ -66,13 +66,15 @@ The emulator prints `*` and waits for a command.
 | `E000.EFFFW BASIC.DAT AUTO ENTRY E000` | **SD Card (Autoload)** | Save `$E000–$EFFF`, mark it for boot loading, and record `ENTRY E000` as a directory reminder |
 | `0300.03FFR FILE.DAT` | **SD Card** | Load `/apple1/tape/FILE.DAT` into `$0300–$03FF` |
 | `R [FILE.DAT]` | **SD Card** | Load `/apple1/tape/FILE.DAT` (or `TAPE.DAT`) using `.MAP` ranges |
-| `L` or `DIR` | **SD Card** | List all `.MAP`-indexed tape files in `/apple1/tape` (`[AUTO]` marks boot-loaded images; `ENTRY` shows the saved entry point) |
+| `L` or `DIR` | **SD Card** | List each `.MAP`-indexed tape file on one line: padded name, hexadecimal size, ranges, optional `ENTRY=address`, and optional `AUTO` flag |
 | `M OLD.DAT NEW.DAT` | **SD Card** | Rename a tape image and its companion `.MAP` file |
 | `D FILE.DAT` | **SD Card** | Delete a tape image and its companion `.MAP` file |
 | `?` | Console | Print summary of available commands |
 | *(Blank line / RETURN)* | Console | Exit ACI and return to the Woz Monitor (`\`) |
 
 Physical cassette range transfers (`W` or `R` without a filename) return to the Woz Monitor when they finish. SD-card operations—including range-based commands with a filename and map-based `R [FILE.DAT]`—return to the ACI `*` prompt. Commands such as `L`, `M`, `D`, and `?` also stay at `*`.
+
+For example, `A1FORTH      13A9 0300.16A8 ENTRY=0300 AUTO` lists the file name, hexadecimal size, address range, entry-point reminder, and boot-autoload flag on a single line.
 
 > **SD root folder:** `/apple1` is the default. Choose another folder at build time with `cmake -DAPPLE1_ROOT=myfolder ..` (a plain name, no slashes); all tape and autoloaded images then use `/myfolder/tape/`.
 

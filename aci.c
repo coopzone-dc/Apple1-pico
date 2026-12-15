@@ -596,7 +596,7 @@ static const char *delete_tape(const char *name)
     return NULL;
 }
 
-/* L / DIR: list tape files that have a .MAP file, with the ranges they came from. */
+/* L / DIR: list each tape file and its MAP metadata on one line. */
 static void list_files(const aci_host_t *h)
 {
     if (f_mount(&fs, "0:", 1) != FR_OK) { fail(h, "NO SD"); return; }
@@ -609,7 +609,7 @@ static void list_files(const aci_host_t *h)
     }
 
     unsigned files = 0;
-    static char out[sizeof fno.fname + 48];       /* room for the longest name + size text */
+    static char out[32];
     for (;;) {
         if (f_readdir(&dir, &fno) != FR_OK || fno.fname[0] == '\0') break;
         if (fno.fattrib & (AM_HID | AM_SYS | AM_DIR)) continue;
@@ -618,28 +618,33 @@ static void list_files(const aci_host_t *h)
         int n = read_map(fno.fname);
         if (n < 0) continue;                                  /* no .MAP: not listed */
 
-        snprintf(out, sizeof out, "%-12s %lu ($%04lX)%s%s\r", fno.fname,
-                 (unsigned long)fno.fsize, (unsigned long)fno.fsize,
-                 map_auto ? " [AUTO]" : "",
-                 map_entry >= 0 ? " [ENTRY]" : "");
+        size_t name_len = strlen(fno.fname);
+        say(h, fno.fname);
+        while (name_len < 12) {
+            h->put_char(' ');
+            name_len++;
+        }
+        h->put_char(' ');
+        snprintf(out, sizeof out, "%04lX", (unsigned long)fno.fsize);
         say(h, out);
-        files++;
+
+        if (n == 0) {
+            say(h, " NO RANGES");
+        } else {
+            for (int i = 0; i < n; i++) {
+                snprintf(out, sizeof out, " %04X.%04X",
+                         (unsigned)maprg[i].start, (unsigned)maprg[i].end);
+                say(h, out);
+            }
+        }
 
         if (map_entry >= 0) {
-            snprintf(out, sizeof out, "  ENTRY %04X\r", (unsigned)map_entry);
+            snprintf(out, sizeof out, " ENTRY=%04X", (unsigned)map_entry);
             say(h, out);
         }
-
-        if (n == 0) { say(h, "  NO RANGES\r"); continue; }
-
-        /* the ranges, normalised, four per line, indented */
-        for (int i = 0; i < n; i++) {
-            char tok[16];
-            snprintf(tok, sizeof tok, "%04X.%04X", (unsigned)maprg[i].start, (unsigned)maprg[i].end);
-            if (i % 4 == 0) say(h, "  ");
-            say(h, tok);
-            h->put_char((i % 4 == 3 || i == n - 1) ? '\r' : ' ');
-        }
+        if (map_auto) say(h, " AUTO");
+        h->put_char('\r');
+        files++;
     }
     f_closedir(&dir);
     f_mount(NULL, "0:", 0);
