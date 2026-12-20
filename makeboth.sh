@@ -1,29 +1,41 @@
 #!/bin/bash
+set -euo pipefail
 
-# set to the pick SDK path
+DISTRO=`git status |grep ^On|awk '{print $3}'`
+echo ${DISTRO}
 
-echo $PICO_SDK_PATH
+echo "PICO_SDK_PATH=${PICO_SDK_PATH:-<unset>}"
+mkdir -p uf2
+cd uf2
+rm -rf *
 
-mkdir pico
-cd pico
-cmake -DPICO_BOARD=pico ..
-make -j7
-cd ..
+builds=(
+  "pico:-DPICO_BOARD=pico"
+  "pico2:-DPICO_BOARD=pico2"
+  "pico_acia:-DPICO_BOARD=pico -DAPPLE1_ENABLE_ACIA=ON"
+  "pico2_acia:-DPICO_BOARD=pico2 -DAPPLE1_ENABLE_ACIA=ON"
+  "pico_acia:-DPICO_BOARD=pico -DAPPLE1_ENABLE_LED_LATCH=ON -DAPPLE1_ENABLE_ACIA=ON"
+  "pico2_acia:-DPICO_BOARD=pico2 -DAPPLE1_ENABLE_LED_LATCH=ON -DAPPLE1_ENABLE_ACIA=ON"
+  "pico_spi:-DPICO_BOARD=pico -DAPPLE1_SD_LIBRARY=LEGACY_SPI"
+  "pico2_spi:-DPICO_BOARD=pico2 -DAPPLE1_SD_LIBRARY=LEGACY_SPI"
+  "pico_spi_acia:-DPICO_BOARD=pico -DAPPLE1_ENABLE_ACIA=ON -DAPPLE1_SD_LIBRARY=LEGACY_SPI"
+  "pico2_spi_acia:-DPICO_BOARD=pico2 -DAPPLE1_ENABLE_ACIA=ON -DAPPLE1_SD_LIBRARY=LEGACY_SPI"
+  "pico_spi_acia_LED:-DPICO_BOARD=pico -DAPPLE1_ENABLE_LED_LATCH=ON -DAPPLE1_ENABLE_ACIA=ON -DAPPLE1_SD_LIBRARY=LEGACY_SPI"
+  "pico2_spi_acia_LED:-DPICO_BOARD=pico2 -DAPPLE1_ENABLE_LED_LATCH=ON -DAPPLE1_ENABLE_ACIA=ON -DAPPLE1_SD_LIBRARY=LEGACY_SPI"
+)
 
-mkdir pico2
-cd pico2
-cmake -DPICO_BOARD=pico2 ..
-make -j7
-cd ..
+jobs="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 
-mkdir pico_acia
-cd pico_acia
-cmake -DAPPLE1_ENABLE_ACIA=ON -DAPPLE1_ENABLE_LED_LATCH=ON ..
-make -j7
-cd ..
-
-mkdir pico2_acia
-cd pico2_acia
-cmake -DPICO_BOARD=pico2 -DAPPLE1_ENABLE_ACIA=ON -DAPPLE1_ENABLE_LED_LATCH=ON ..
-make -j7
-cd ..
+for entry in "${builds[@]}"; do
+  name="${entry%%:*}"
+  flags="${entry#*:}"
+  rm -rf "$name"
+  mkdir -p "$name"
+  (
+    cd "$name"
+    # shellcheck disable=SC2086
+    cmake $flags ../..
+    make -j"$jobs"
+  )
+  cp "${name}/apple1.uf2" "apple1_${name}_${DISTRO}.uf2"
+done

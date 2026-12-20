@@ -16,10 +16,28 @@ pico_sdk_init()
 # (or point FATFS_DIR at a copy you already have)
 set(FATFS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico" CACHE PATH
     "no-OS-FatFS-SD-SDIO-SPI-RPi-Pico checkout")
-if (NOT EXISTS "${FATFS_DIR}/src/CMakeLists.txt")
-    message(FATAL_ERROR "FatFs SD library not found in ${FATFS_DIR} - see comment above")
+set(APPLE1_SD_LIBRARY "MODERN" CACHE STRING "SD library: MODERN or LEGACY_SPI (SDSC/small-card support)")
+set_property(CACHE APPLE1_SD_LIBRARY PROPERTY STRINGS MODERN LEGACY_SPI)
+string(TOUPPER "${APPLE1_SD_LIBRARY}" APPLE1_SD_LIBRARY_NORMALIZED)
+if (APPLE1_SD_LIBRARY_NORMALIZED STREQUAL "MODERN")
+    if (NOT EXISTS "${FATFS_DIR}/src/CMakeLists.txt")
+        message(FATAL_ERROR "Modern FatFs SD library not found in ${FATFS_DIR}")
+    endif()
+    add_subdirectory(${FATFS_DIR}/src build_fatfs)
+    set(APPLE1_SD_LIBRARY_TARGET no-OS-FatFS-SD-SDIO-SPI-RPi-Pico)
+    set(APPLE1_SD_LEGACY_SPI_VALUE 0)
+elseif (APPLE1_SD_LIBRARY_NORMALIZED STREQUAL "LEGACY_SPI")
+    set(LEGACY_SPI_FATFS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib/no-OS-FatFS-SD-SPI-RPi-Pico" CACHE PATH
+        "Legacy SPI-only FatFs library checkout")
+    if (NOT EXISTS "${LEGACY_SPI_FATFS_DIR}/FatFs_SPI/CMakeLists.txt")
+        message(FATAL_ERROR "Legacy SPI FatFs library not found in ${LEGACY_SPI_FATFS_DIR}")
+    endif()
+    add_subdirectory(${LEGACY_SPI_FATFS_DIR}/FatFs_SPI build_legacy_fatfs)
+    set(APPLE1_SD_LIBRARY_TARGET FatFs_SPI)
+    set(APPLE1_SD_LEGACY_SPI_VALUE 1)
+else()
+    message(FATAL_ERROR "APPLE1_SD_LIBRARY must be MODERN or LEGACY_SPI, got '${APPLE1_SD_LIBRARY}'")
 endif()
-add_subdirectory(${FATFS_DIR}/src build_fatfs)
 
 # Folder on the SD card that holds everything the emulator uses (roms/ and tape/ live inside it).
 # Choose it at configure time:  cmake -DAPPLE1_ROOT=myfolder ..   (no slashes; default "apple1")
@@ -48,6 +66,7 @@ endif()
 add_executable(apple1 main.c aci.c hw_config.c usb_descriptors.c)
 target_compile_definitions(apple1 PRIVATE
     APPLE1_ROOT="${APPLE1_ROOT}"
+    APPLE1_SD_LEGACY_SPI=${APPLE1_SD_LEGACY_SPI_VALUE}
     APPLE1_ENABLE_ACIA=${APPLE1_ENABLE_ACIA_VALUE}
     APPLE1_ENABLE_LED_LATCH=${APPLE1_ENABLE_LED_LATCH_VALUE})
 target_include_directories(apple1 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -56,7 +75,7 @@ target_compile_definitions(apple1 PRIVATE CFG_TUSB_OS=OPT_OS_PICO
     PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=0
     PICO_STDIO_USB_ENABLE_TINYUSB_INIT=0)
 #target_link_libraries(apple1 pico_stdlib no-OS-FatFS-SD-SDIO-SPI-RPi-Pico)
-target_link_libraries(apple1 pico_stdlib pico_unique_id tinyusb_device hardware_adc no-OS-FatFS-SD-SDIO-SPI-RPi-Pico)
+target_link_libraries(apple1 pico_stdlib pico_unique_id tinyusb_device hardware_adc ${APPLE1_SD_LIBRARY_TARGET})
 
 # Console over USB CDC, not UART
 pico_enable_stdio_usb(apple1 1)
