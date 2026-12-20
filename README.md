@@ -8,19 +8,19 @@ An Apple-1 computer emulator running on the **Raspberry Pi Pico (RP2040)** and *
 
 ## 1. Hardware Setup & Pinout
 
-By default, ACIA emulation is off and the Pico exposes one virtual serial port: the **first enumerated PC serial port (CDC0)** is the Apple-1 console. To build the emulated 68B50 ACIA and expose its second port (CDC1), set `-DAPPLE1_ENABLE_ACIA=ON`; the ACIA maps to `$C400/$C401`. Open CDC0 first and leave it connected: the emulator waits for this console before printing the startup banner and running the 6502. SPI0 supports an optional microSD card module, and two GPIO pins provide physical cassette tape I/O.
+By default, ACIA emulation is off and the Pico exposes one virtual serial port: the **first enumerated PC serial port (CDC0)** is the Apple-1 console. Enable the emulated 68B50 ACIA and its second port (CDC1) with `ACIA=ON` in the SD card configuration file; the ACIA maps to `$C400/$C401`. Open CDC0 first and leave it connected: the emulator waits for this console before printing the startup banner and running the 6502. SPI0 supports an optional microSD card module, and two GPIO pins provide physical cassette tape I/O.
 
 | Peripheral | Function | Raspberry Pi Pico Pin | Notes |
 | :--- | :--- | :--- | :--- |
 | **USB CDC0** | Apple-1 console | Micro-USB / USB-C | First enumerated PC serial port; open this port for the banner, Woz Monitor, keyboard, and display |
-| **USB CDC1** | Emulated 68B50 ACIA | Same USB connection | Present when `APPLE1_ENABLE_ACIA=ON`; independent ACIA byte stream at `$C400/$C401` |
+| **USB CDC1** | Emulated 68B50 ACIA | Same USB connection | Present when `ACIA=ON` in CONFIG.INI; independent ACIA byte stream at `$C400/$C401` |
 | **SD Card** | `MISO` | `GP16` (Pin 21) | SPI0 RX |
 | **SD Card** | `CS` (`SS`) | `GP17` (Pin 22) | SPI0 CSn |
 | **SD Card** | `SCK` | `GP18` (Pin 24) | SPI0 SCK |
 | **SD Card** | `MOSI` | `GP19` (Pin 25) | SPI0 TX |
 | **Cassette** | Audio Out (`W`) | `GP0` (Pin 1) | 1000/2000 Hz FSK output (see [CASSETTE.md](CASSETTE.md)) |
 | **Cassette** | Audio In (`R`) | `GP26` / `ADC0` (Pin 31) | 1.65 V DC-biased audio input |
-| **Output LEDs** | Four latched outputs | `GP2`–`GP5` | Available with `APPLE1_ENABLE_LED_LATCH=ON`; `$C500` bits 0–3 drive GP2–GP5, high = on |
+| **Output LEDs** | Four latched outputs | `GP2`–`GP5` | Available with `LED_LATCH=ON` in CONFIG.INI; `$C500` bits 0–3 drive GP2–GP5, high = on |
 | **Status LED** | Activity Indicator | On-board LED (`GP25`) | Flashes on boot/reset and during physical cassette data reads/writes; lit during SD-card I/O |
 
 ### SD Card Directory Layout
@@ -28,6 +28,7 @@ Just like the original Apple-1—where only the Woz Monitor resided in ROM and I
 ```text
 /
 /apple1
+       ├── CONFIG.INI           # Optional device settings
        └── tape/
            ├── BASIC.DAT            # Apple-1 Integer BASIC binary image
            ├── BASIC.MAP            # Map file with "AUTO", "ENTRY E000" + "E000.EFFF"
@@ -38,6 +39,17 @@ Just like the original Apple-1—where only the Woz Monitor resided in ROM and I
 
 Add `ENTRY 0300` to a `.MAP`, or save it with `0300.03FFW PROGRAM.DAT ENTRY 300`. The address is shown by `L`/`DIR` as a reminder; it does not automatically run the program. `AUTO` and `ENTRY` can be used together. `L`/`DIR` shows each file on one line with its name padded to 12 characters, hexadecimal size, ranges, and any `ENTRY=address` or `AUTO` metadata.
 
+### Device configuration
+
+Copy `sdcard/apple1/CONFIG.INI` to the root folder on the SD card (normally `/apple1/CONFIG.INI`). Set either device independently.
+
+```ini
+ACIA=ON
+LED_LATCH=ON
+```
+
+Use `OFF` to disable a device. Both default to off if the file is missing, unreadable, or the setting is invalid. Settings are read at power-up before USB enumeration. Restart the Pico after editing the file. With ACIA enabled, USB exposes CDC1 as well as the console. With the LED latch enabled, GP2–GP5 are initialized as outputs. Disabled device addresses remain RAM.
+
 ### Boot-Time ROM Overrides
 
 An `AUTO`-flagged image can replace bytes in the emulated ROM pages `$C100–$C1FF` (ACI) and `$FF00–$FFFF` (Woz Monitor) during cold boot. For example, to load a custom 256-byte Woz Monitor, put its bytes in `CUSTOMMON.DAT` and use this map:
@@ -47,7 +59,7 @@ AUTO
 FF00.FFFF
 ```
 
-The built-in ROM contents remain the defaults wherever an AUTO image does not write. This ROM-write permission applies only to boot autoloading; ordinary cassette `R` loads and emulated 6502 writes still ignore ROM destinations. PIA and ACI I/O pages remain protected from autoload writes; the ACIA I/O page is protected when `APPLE1_ENABLE_ACIA=ON`, and the `$C500` output latch is protected when `APPLE1_ENABLE_LED_LATCH=ON`.
+The built-in ROM contents remain the defaults wherever an AUTO image does not write. This ROM-write permission applies only to boot autoloading; ordinary cassette `R` loads and emulated 6502 writes still ignore ROM destinations. PIA and ACI I/O pages remain protected from autoload writes; the ACIA I/O page is protected when `ACIA=ON` in CONFIG.INI, and the `$C500` output latch is protected when `LED_LATCH=ON` in CONFIG.INI.
 
 ## CMake Configuration Options
 
@@ -57,8 +69,6 @@ CMake options can be supplied as `-DNAME=value` when configuring a build. These 
 | :--- | :--- | :--- |
 | `PICO_BOARD` | `pico` (Pico SDK default) | Selects the hardware board definition. Use `pico` for Raspberry Pi Pico (RP2040) or `pico2` for Raspberry Pi Pico 2 (RP2350). The board choice also selects the matching SDK platform. |
 | `APPLE1_ROOT` | `apple1` | Name of the top-level folder used for emulator files on the SD card. Use a plain folder name without slashes, for example `-DAPPLE1_ROOT=retroapple`. |
-| `APPLE1_ENABLE_ACIA` | `OFF` | Build the emulated 68B50 ACIA at `$C400/$C401` and expose its second USB CDC port. Set to `ON` to enable it; `$C400–$C4FF` is RAM by default. |
-| `APPLE1_ENABLE_LED_LATCH` | `OFF` | Enable the four output LEDs on GP2–GP5, controlled by the `$C500` latch. With the option off, `$C500–$C5FF` is RAM. |
 | `PICO_SDK_PATH` | From the `PICO_SDK_PATH` environment variable | Path to the Raspberry Pi Pico SDK checkout. Pass `-DPICO_SDK_PATH=/path/to/pico-sdk` to select it for a build. |
 | `FATFS_DIR` | `lib/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico` in this project | Path to the FatFs SD-card library. Change this only if the library is kept elsewhere. |
 | `PICO_USE_FASTEST_SUPPORTED_CLOCK` | `0` | With a Pico SDK version that supports it, set to `1` to select the fastest officially supported system clock for the selected platform. This is an SDK-selected clock, not a setting for an arbitrary overclock frequency. |
@@ -72,14 +82,8 @@ cmake -S . -B build-pico -DPICO_BOARD=pico
 # Raspberry Pi Pico 2 (RP2350), storing emulator files under /retroapple/tape/
 cmake -S . -B build-pico2 -DPICO_BOARD=pico2 -DAPPLE1_ROOT=retroapple
 
-# Single USB CDC port, without the emulated ACIA
-cmake -S . -B build-no-acia -DAPPLE1_ENABLE_ACIA=OFF
-
-# Enable the emulated ACIA and its second USB CDC port
-cmake -S . -B build-acia -DAPPLE1_ENABLE_ACIA=ON
-
-# Enable the four output LEDs on GP2–GP5
-cmake -S . -B build-leds -DAPPLE1_ENABLE_LED_LATCH=ON
+# Use the older SPI library for SDSC cards
+cmake -S . -B build-legacy -DAPPLE1_SD_LIBRARY=LEGACY_SPI
 
 # Pico using the fastest clock supported by the installed Pico SDK
 cmake -S . -B build-fast -DPICO_BOARD=pico -DPICO_USE_FASTEST_SUPPORTED_CLOCK=1
@@ -107,7 +111,7 @@ The emulator still runs the Apple-1 CPU at its software-throttled **1.022727 MHz
 ## 3. User Operating Guide
 
 ### Connecting a Serial Terminal
-Open a serial terminal (PuTTY, Tera Term, `minicom`, `screen`, or `tio`) on the **first enumerated serial port, CDC0**. This is the Apple-1 console. The emulator waits for CDC0 to connect before starting; the banner and Woz Monitor prompt appear here, not on the ACIA port. When `APPLE1_ENABLE_ACIA=ON`, the second enumerated port, CDC1, is reserved for programs using the emulated ACIA. PC-assigned port names such as `COM3` and `COM4` can vary; use the interface labels **Apple-1 Terminal** and **68B50 ACIA** when available.
+Open a serial terminal (PuTTY, Tera Term, `minicom`, `screen`, or `tio`) on the **first enumerated serial port, CDC0**. This is the Apple-1 console. The emulator waits for CDC0 to connect before starting; the banner and Woz Monitor prompt appear here, not on the ACIA port. When `ACIA=ON`, the second enumerated port, CDC1, is reserved for programs using the emulated ACIA. PC-assigned port names such as `COM3` and `COM4` can vary; use the interface labels **Apple-1 Terminal** and **68B50 ACIA** when available.
 
 ```text
 APPLE-1 ON PICO v2.0   (CTRL-] = RESET)
@@ -156,7 +160,7 @@ Upon boot or reset, the Woz Monitor displays a `\` prompt:
 | `C100R` | `C100R` | Enter the Apple Cassette Interface (`*` prompt; see `CASSETTE.md`) |
 
 ### Latched Output LEDs (`$C500`; when enabled)
-Set `APPLE1_ENABLE_LED_LATCH=ON` to enable the 8-bit output latch. It updates the four physical LEDs whenever the 6502 writes `$C500`, in BASIC it would be POKE -15104. Bit 0 controls GP2, bit 1 GP3, bit 2 GP4, and bit 3 GP5; a high bit turns its LED on. Enter `C500: 0F` in the Woz Monitor to turn all four on, `C500: 00` to turn them all off, or `C500: 05` to turn on GP2 and GP4. Examining `$C500` reads back the last written byte. `$C501–$C5FF` remains ordinary RAM. The option is off by default, leaving the full `$C500–$C5FF` page as RAM.
+Set `LED_LATCH=ON` in CONFIG.INI and restart to enable the 8-bit output latch. It updates the four physical LEDs whenever the 6502 writes `$C500`, in BASIC it would be POKE -15104. Bit 0 controls GP2, bit 1 GP3, bit 2 GP4, and bit 3 GP5; a high bit turns its LED on. Enter `C500: 0F` in the Woz Monitor to turn all four on, `C500: 00` to turn them all off, or `C500: 05` to turn on GP2 and GP4. Examining `$C500` reads back the last written byte. `$C501–$C5FF` remains ordinary RAM. The option is off by default, leaving the full `$C500–$C5FF` page as RAM.
 
 For a running example, paste the Woz Monitor lines from [`asm/led_counter.hex`](asm/led_counter.hex) at the CDC0 prompt and enter `0300R`. The program counts from 0 to 15, displays each value on the LEDs for about one second, then repeats. Its commented assembly source is [`asm/led_counter.asm`](asm/led_counter.asm). Press `Ctrl-]` to reset and stop it.
 
@@ -184,7 +188,7 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 | `$C100 – $C1FF` | `K_ROM` | 256 B | Emulated Apple Cassette Interface ROM (`aci_rom.h`); replaceable by an AUTO image at boot |
 | `$C200 – $C3FF` | `K_RAM` | 512 B | User RAM |
 | `$C400 – $C4FF` | `K_RAM` (default) / `K_ACIA` (when enabled) | 256 B | RAM by default; optional polled 68B50 ACIA uses `$C400` status/control and `$C401` receive/transmit |
-| `$C500 – $C5FF` | `K_RAM` (default) / `K_LED_LATCH` (when enabled) | 256 B | `$C500` is the 8-bit output latch when `APPLE1_ENABLE_LED_LATCH=ON`; `$C501–$C5FF` remains RAM |
+| `$C500 – $C5FF` | `K_RAM` (default) / `K_LED_LATCH` (when enabled) | 256 B | `$C500` is the 8-bit output latch when `LED_LATCH=ON` in CONFIG.INI; `$C501–$C5FF` remains RAM |
 | `$C600 – $CFFF` | `K_RAM` | 2.5 KB | Contiguous user RAM |
 | `$D000 – $D0FF` | `K_PIA` | 256 B | Motorola 6821 PIA (`$D010–$D013` keyboard & display I/O) |
 | `$D100 – $DFFF` | `K_RAM` | 3.75 KB | Contiguous user RAM |
@@ -203,7 +207,7 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
   Fast-path memory accessors called by `cpu6502.h` on every 6502 bus cycle. Uses `kind[addr >> 8]` with `__builtin_expect` branch hints so standard RAM/ROM accesses execute in a single array lookup, while I/O pages (`K_PIA`, `K_ACI`, and the optional `K_LED_LATCH` and `K_ACIA`) route to `special_read()` / `special_write()` (placed in SRAM via `__not_in_flash_func`).
 
 ### 68B50 ACIA & Second USB Serial Port (`$C400–$C401`; when enabled)
-* USB CDC0 remains the Woz Monitor terminal; USB CDC1 is a separate host serial port for ACIA bytes. Connect to CDC1 to send input to the emulated 6502 or receive bytes written to the ACIA. Set `APPLE1_ENABLE_ACIA=ON` at CMake configure time to enable this interface; it is off by default, leaving `$C400–$C4FF` as RAM.
+* USB CDC0 remains the Woz Monitor terminal; USB CDC1 is a separate host serial port for ACIA bytes. Connect to CDC1 to send input to the emulated 6502 or receive bytes written to the ACIA. Set `ACIA=ON` in CONFIG.INI and restart to enable this interface; it is off by default, leaving `$C400–$C4FF` as RAM.
 * The simulated ACIA clock is **19.2 kHz**, so the 68B50 divide-by-1, divide-by-16, and divide-by-64 selections produce 19,200, 1,200, and 300 baud. This caps the simulated rate at 19,200; one fixed clock cannot produce every standard baud rate from those three divisor choices. The ACIA clocks queued output at the selected rate; USB CDC carries bytes without UART wire-level framing. Polling is supported; IRQ behavior is not wired yet.
 * `acia_service()` moves CDC1 input into the ACIA receive register and drains queued transmit data. Additional input remains queued by TinyUSB until the 6502 reads the ACIA data register; parity, framing, and overrun error conditions are not currently modeled.
 

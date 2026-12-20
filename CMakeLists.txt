@@ -46,29 +46,11 @@ if (NOT APPLE1_ROOT MATCHES "^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
     message(FATAL_ERROR "APPLE1_ROOT must be a plain folder name (no slashes), got: '${APPLE1_ROOT}'")
 endif()
 
-# The emulated 68B50 ACIA and its second USB CDC interface are optional;
-# enable them with -DAPPLE1_ENABLE_ACIA=ON.
-option(APPLE1_ENABLE_ACIA "Build the 68B50 ACIA and second USB CDC interface" OFF)
-if (APPLE1_ENABLE_ACIA)
-    set(APPLE1_ENABLE_ACIA_VALUE 1)
-else()
-    set(APPLE1_ENABLE_ACIA_VALUE 0)
-endif()
-
-# The four-LED output latch at $C500 is optional and disabled by default.
-option(APPLE1_ENABLE_LED_LATCH "Build the four-LED output latch at $C500" OFF)
-if (APPLE1_ENABLE_LED_LATCH)
-    set(APPLE1_ENABLE_LED_LATCH_VALUE 1)
-else()
-    set(APPLE1_ENABLE_LED_LATCH_VALUE 0)
-endif()
-
-add_executable(apple1 main.c aci.c hw_config.c usb_descriptors.c)
+# ACIA and LED latch are selected at startup from <APPLE1_ROOT>/CONFIG.INI.
+add_executable(apple1 main.c aci.c hw_config.c usb_descriptors.c device_config.c)
 target_compile_definitions(apple1 PRIVATE
     APPLE1_ROOT="${APPLE1_ROOT}"
-    APPLE1_SD_LEGACY_SPI=${APPLE1_SD_LEGACY_SPI_VALUE}
-    APPLE1_ENABLE_ACIA=${APPLE1_ENABLE_ACIA_VALUE}
-    APPLE1_ENABLE_LED_LATCH=${APPLE1_ENABLE_LED_LATCH_VALUE})
+    APPLE1_SD_LEGACY_SPI=${APPLE1_SD_LEGACY_SPI_VALUE})
 target_include_directories(apple1 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(apple1 PRIVATE -O2 -Wall)
 target_compile_definitions(apple1 PRIVATE CFG_TUSB_OS=OPT_OS_PICO
