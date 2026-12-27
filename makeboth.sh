@@ -29,5 +29,5 @@ for entry in "${builds[@]}"; do
     cmake $flags ../..
     make -j"$jobs"
   )
-  cp "${name}/apple1.uf2" "apple1_${name}_${DISTRO}.uf2"
+  cp "${name}/apple1.uf2" "apple1_${name}.uf2"
 done
