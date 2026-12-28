@@ -114,7 +114,7 @@ The emulator still runs the Apple-1 CPU at its software-throttled **1.022727 MHz
 Open a serial terminal (PuTTY, Tera Term, `minicom`, `screen`, or `tio`) on the **first enumerated serial port, CDC0**. This is the Apple-1 console. The emulator waits for CDC0 to connect before starting; the banner and Woz Monitor prompt appear here, not on the ACIA port. When `ACIA=ON`, the second enumerated port, CDC1, is reserved for programs using the emulated ACIA. PC-assigned port names such as `COM3` and `COM4` can vary; use the interface labels **Apple-1 Terminal** and **68B50 ACIA** when available.
 
 ```text
-APPLE-1 ON PICO v2.0   (CTRL-] = RESET)
+APPLE-1 ON PICO v2.5   (CTRL-] = RESET)
 AUTOLOAD: BASIC.DAT (E000.EFFF)
 ```
 
@@ -190,7 +190,7 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 | `$C400 – $C4FF` | `K_RAM` (default) / `K_ACIA` (when enabled) | 256 B | RAM by default; optional polled 68B50 ACIA uses `$C400` status/control and `$C401` receive/transmit |
 | `$C500 – $C5FF` | `K_RAM` (default) / `K_LED_LATCH` (when enabled) | 256 B | `$C500` is the 8-bit output latch when `LED_LATCH=ON` in CONFIG.INI; `$C501–$C5FF` remains RAM |
 | `$C600 – $CFFF` | `K_RAM` | 2.5 KB | Contiguous user RAM |
-| `$D000 – $D0FF` | `K_PIA` | 256 B | Motorola 6821 PIA (`$D010–$D013` keyboard & display I/O) |
+| `$D000 – $D0FF` | `K_PIA` | 256 B | Motorola 6821 PIA (`$D010–$D013` and mirrors such as `$D0F0–$D0F3`) |
 | `$D100 – $DFFF` | `K_RAM` | 3.75 KB | Contiguous user RAM |
 | `$E000 – $EFFF` | `K_RAM` | 4 KB | Read/write RAM (e.g., Integer BASIC autoloaded from `<APPLE1_ROOT>/tape`) |
 | `$F000 – $FEFF` | `K_RAM` | 3.75 KB | Contiguous user RAM (available for Krusader or custom tape images) |
@@ -215,9 +215,9 @@ The memory map is configured in `main.c` via the `regions[]` table and decoded o
 * **`kbd_poll()`**
   Polls `getchar_timeout_us(0)` for incoming USB CDC characters. Intercepts `Ctrl-]` (`0x1D`) to trigger a machine reset, normalizes `LF`/`CRLF` into Apple-1 `CR` (`0x0D`), converts lowercase ASCII to uppercase, and latches valid keys into `pia.key`.
 * **`pia_read(uint16_t addr)` / `pia_write(uint16_t addr, uint8_t v)`**
-  Emulates the four 6821 PIA registers (`KBD`, `KBDCR`, `DSP`, `DSPCR`), including bit 2 Data Direction Register (DDR) selection and optional 60 chars/sec display busy timing (`DSP_BUSY_CYCLES`).
+  Emulates the four 6821 PIA registers (`KBD`, `KBDCR`, `DSP`, `DSPCR`), including their mirrors in `$D0xx` where address bit 4 is set. For example, Huston BASIC uses `$D0F2` as a mirror of `$D012`. Bit 2 selects the Data Direction Register (DDR) or data register, and `DSP_BUSY_CYCLES` controls optional 60 chars/sec display busy timing.
 * **`dsp_putc(uint8_t v)` / `out_flush()`**
-  Buffers characters written to `$D012` (`DSP`) into `outbuf[256]`, filters out Woz Monitor reset `$7F` dummy writes, expands `CR` to `CRLF`, and flushes to USB CDC at the end of each 1 ms emulation slice.
+  Buffers characters written to `$D012` or its mirrors (`DSP`) into `outbuf[256]`, filters out Woz Monitor reset `$7F` dummy writes, expands `CR` to `CRLF`, and flushes to USB CDC at the end of each 1 ms emulation slice.
 
 ### Cassette Trap & Execution Loop
 * **`aci_write(uint16_t addr, uint8_t v)`**

@@ -29,7 +29,7 @@
 #include "aci.h"          /* SD-card "tape" command executor              */
 #include "device_config.h"
 
-#define APP_VERSION "v2.4"
+#define APP_VERSION "v2.5"
 
 /* ------------------------------------------------------------------------ */
 /* Configuration                                                            */
@@ -196,9 +196,16 @@ static void kbd_poll(void)
     }
 }
 
+/* A4 selects the PIA and A1-A0 select its register. Other address bits
+ * are not decoded, so $D0F2 mirrors $D012 (used by Huston BASIC). */
+static inline bool pia_selected(uint16_t addr)
+{
+    return (addr & 0xF010) == 0xD010;
+}
+
 static uint8_t pia_read(uint16_t addr)
 {
-    if ((addr & 0xFFF0) != 0xD010) return 0xFF;
+    if (!pia_selected(addr)) return 0xFF;
 
     switch (addr & 3) {
     case 0:  /* KBD */
@@ -221,7 +228,7 @@ static uint8_t pia_read(uint16_t addr)
 
 static void pia_write(uint16_t addr, uint8_t v)
 {
-    if ((addr & 0xFFF0) != 0xD010) return;
+    if (!pia_selected(addr)) return;
 
     switch (addr & 3) {
     case 0: if (!(pia.kbdcr & 4)) pia.kbd_ddr = v; break;
